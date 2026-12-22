@@ -42,6 +42,7 @@ const srcPath = path.join(webDir, 'index.html');
 const bundlePath = path.join(webDir, 'tape-direct.bundle.js');
 const membershipPath = path.join(webDir, 'cloud-membership.js');
 const outPath = path.resolve(option('out', path.join(repo, '..', 'deweb-onchain-build', 'index.direct.html')));
+const expectGiven = process.argv.includes('--expect');
 const expect = option('expect', null);
 
 for (const p of [srcPath, bundlePath, membershipPath]) {
@@ -79,8 +80,9 @@ if (flag('upload-copy')) {
   console.log('COPIED ' + upload);
 }
 
-if (expect) {
-  const want = String(expect).replace(/^0x/i, '').toLowerCase();
+if (expectGiven) {
+  const want = String(expect ?? '').replace(/^0x/i, '').toLowerCase();
+  if (!want) fail('--expect requires a sha256 value');
   if (want !== sha) fail('sha256 mismatch: expected ' + want + ' got ' + sha);
   console.log('MATCH  ' + want);
 }

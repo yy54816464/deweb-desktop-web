@@ -1,4 +1,8 @@
 /
   Cache-Control: no-store, no-cache, must-revalidate
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
 /index.html
   Cache-Control: no-store, no-cache, must-revalidate
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
