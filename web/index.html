@@ -747,22 +747,6 @@ html[data-theme="light"] #mobile.has-wall::before{
 .dtrayb#deskLang{font-size:12.5px}
 #deskTheme{font-size:16px}
 
-/* 打赏 */
-.btn.tipbtn{min-width:52px;justify-content:center;display:inline-flex;align-items:center;border-color:var(--copper);color:var(--copper)}
-.mtip{color:var(--err)}
-.tip-addr{font:11px/1.6 var(--mono);color:var(--silk);word-break:break-all;border:1px solid var(--trace);background:var(--board);padding:9px 10px;margin-top:9px}
-.tip-actions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 10px}
-.tip-actions .btn{text-decoration:none;display:inline-flex;align-items:center}
-.tip-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
-.tip-row label{font:9px/1.5 var(--mono);color:var(--dim);display:flex;flex-direction:column;gap:4px}
-.tip-row select,.tip-row input{
-  width:100%;background:var(--board);border:1px solid var(--trace);color:var(--silk);
-  font:11px/1.5 var(--mono);padding:7px 8px;outline:none;
-}
-.tip-row select:focus,.tip-row input:focus{border-color:var(--signal);color:var(--silk)}
-.tip-msg{min-height:18px;margin-top:8px;font:10px/1.7 var(--mono);color:var(--signal);word-break:break-all}
-.tip-msg.bad{color:var(--err)}
-.tip-note{font:9.5px/1.8 var(--mono);color:var(--dim);border-top:1px dashed var(--trace);padding-top:7px;margin-top:6px}
 
 /* 主网站不再连接钱包 */
 #walletBtn,#deskWallet,#mWallet,#walletDock,#walletDockLabel{display:none!important}
@@ -972,7 +956,6 @@ html[data-theme="light"] body[data-mode="desktop"] .di .lb{background:rgba(255,2
 .mstatus-r{gap:6px}
 .mtheme{font-size:20px;color:var(--silk)}
 #mLang{font-size:14px;font-weight:700;color:var(--silk)}
-.mtip{color:var(--err)}
 .mgreet{font-size:13.5px;font-weight:700;letter-spacing:.16em;color:var(--silk)}
 .mgreet em{font-weight:700}
 .mchip{font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--silk2);padding:8px 10px}
@@ -2027,7 +2010,6 @@ html[data-theme="light"] body[data-mode="mobile"] .modal .btn{
       <button class="dtrayb" id="deskWallet" title="钱包">WALLET &mdash;</button>
       <button class="dtrayb" id="deskTheme" title="主题">&#9728;</button>
       <button class="dtrayb" id="deskLang" title="Language / 语言">EN</button>
-      <button class="dtrayb" id="deskTip" title="打赏 / Tip">打赏</button>
       <button class="dtrayb" id="wcBtn" title="连接钱包 / WalletConnect" style="display:none">连接钱包</button>
       <button class="dtrayb" id="deskMountBtn" title="ADD WEB">+ 添加 Web</button>
       <button class="dtrayb" id="deskWall" title="壁纸">WALL</button>
@@ -2044,7 +2026,7 @@ html[data-theme="light"] body[data-mode="mobile"] .modal .btn{
 <div id="mobile" class="shell">
   <div class="mstatus">
     <span id="mClock">--:--</span>
-    <span class="mstatus-r"><button class="mwallet" id="mWallet">WALLET &mdash;</button><button class="mtheme" id="mWall" title="壁纸">&#9635;</button><button class="mtheme" id="mLang" title="Language / 语言">EN</button><button class="mtheme mtip" id="mTip" title="打赏 / Tip">&#9829;</button><button class="mtheme" id="mTheme" title="主题">&#9728;</button></span>
+    <span class="mstatus-r"><button class="mwallet" id="mWallet">WALLET &mdash;</button><button class="mtheme" id="mWall" title="壁纸">&#9635;</button><button class="mtheme" id="mLang" title="Language / 语言">EN</button><button class="mtheme" id="mTheme" title="主题">&#9728;</button></span>
   </div>
   <div class="mhome">
     <div class="mgreet">DEWEB<em>//</em>MOBILE</div>
@@ -2056,6 +2038,8 @@ html[data-theme="light"] body[data-mode="mobile"] .modal .btn{
       <button class="mchip" data-shell-chain="hidden">HIDDEN</button>
     </div>
     <div id="mGrid" class="mgrid"></div>
+    <!-- No #mDock: product decision — the four-app bottom dock is not wanted
+         on Android/mobile. The JS guards are null-safe; do not restore it. -->
     <div class="mdots"><i></i><i></i><i></i></div>
     <div class="mnav">
       <button id="mApps">APPS</button>
@@ -2097,7 +2081,6 @@ html[data-theme="light"] body[data-mode="mobile"] .modal .btn{
   <button class="btn theme" id="themeBtn" title="切换白天/夜晚" aria-pressed="false"><span class="ico">☀</span><span id="themeLbl">DAY</span></button>
   <button class="btn" id="modeBtn" title="切换桌面模式">DESKTOP</button>
   <button class="btn lang" id="langBtn" title="Language / 语言">EN</button>
-  <button class="btn tipbtn" id="tipBtn" title="打赏 / Tip">打赏</button>
 </div>
 
 <div class="wrap">
@@ -2208,6 +2191,7 @@ html[data-theme="light"] body[data-mode="mobile"] .modal .btn{
   <button data-ctx="hide">HIDE</button>
   <button data-ctx="restore">RESTORE</button>
   <button data-ctx="delete">DELETE</button>
+  <button data-ctx="pin" id="ctxPin" style="display:none">添加到桌面</button>
 </div>
 <div id="deskCtx" class="ctxmenu">
   <button data-deskctx="arrange">一键整理站点</button>
@@ -2259,24 +2243,6 @@ html[data-theme="light"] body[data-mode="mobile"] .modal .btn{
       <div class="tip-note">Electron 本身不注入浏览器扩展；钱包连接发生在所选浏览器里。</div>
     </div>
     <div class="ft"><button class="btn" id="browserCancel">取消</button></div>
-  </div>
-</div>
-<div class="mask" id="tipMask">
-  <div class="modal">
-    <div class="hd"><span id="tipTitle">打赏 / TIP</span><span id="tipClose" style="cursor:pointer;color:var(--dim)">ESC</span></div>
-    <div class="bd">
-      <p id="tipDesc">支持这个桌面和后续开发。地址公开，转账前请核对链和金额。</p>
-      <div class="tip-addr" id="tipAddr">未配置</div>
-      <div class="tip-actions">
-        <button class="btn" id="tipCopy">复制地址</button>
-        <a class="btn" id="tipExplorer" target="_blank" rel="noopener noreferrer">区块浏览器</a>
-      </div>
-      <div class="tip-msg" id="tipMsg"></div>
-      <div class="tip-note" id="tipNote">打赏地址固定；复制后到钱包里转账即可。</div>
-    </div>
-    <div class="ft">
-      <button class="btn on" id="tipCancel">关闭</button>
-    </div>
   </div>
 </div>
 <div class="mask" id="wallMask">
@@ -2341,8 +2307,27 @@ var SITE_CHAINS = {
 var AREA_CHAIN = { 2:'xlayer', 3:'base' };
 
 var apps = [], installed = {}, aliases = {}, hidden = {}, deskPos = {}, removed = {}, folders = [], gateway = 'tapeout.site', filter = 'all', query = '';
-try { folders = JSON.parse(localStorage.getItem(K_FOLDERS) || '[]'); } catch(e){ folders = []; }
-function saveFolders(){ try { localStorage.setItem(K_FOLDERS, JSON.stringify(folders)); } catch(e){} }
+// Per-key last-writer-wins timestamps. Positive = value set, negative = value
+// deleted/unset at that ms. Legacy values without a timestamp still merge by
+// union, so older clients and existing profiles keep working.
+var installedTs = {}, aliasesTs = {}, hiddenTs = {}, deskPosTs = {}, foldersRemoved = {};
+var K_FOLDERS_REMOVED = 'deweb.desktop.folders.removed.v1';
+var LWW_MIRROR_PREFIX = '~lww:';
+var profileWriteWarned = false;
+function storageWriteFailed(e){
+  if (profileWriteWarned) return;
+  profileWriteWarned = true;
+  try { console.warn('local storage write failed', e); } catch(_){}
+  try {
+    if (typeof showDialog === 'function') {
+      showDialog(T('本地保存失败','LOCAL SAVE FAILED'),
+        T('本地存储写入失败，最近的更改可能不会保存。请清理浏览器存储空间后重试。',
+          'Local storage write failed; recent changes may not be saved. Free browser storage and retry.'),
+        { cancel: false });
+    }
+  } catch(_){}
+}
+function saveFolders(){ saveProfile(); }
 var K_LANG = 'deweb.desktop.lang.v1';
 var lang = 'zh';
 function T(zh, en){ return lang === 'en' ? en : zh; }
@@ -2354,7 +2339,27 @@ var K_WALL_BACKUP_M = 'deweb.desktop.wallpaper.backup.mobile.v1';
 var activeAddr = 'guest';
 
 function profileKey(addr){ return K_PROFILE + (addr ? String(addr).toLowerCase() : 'guest'); }
-function emptyProfile(){ return { apps:[], installed:{}, aliases:{}, hidden:{}, deskPos:{}, removed:{} }; }
+function emptyProfile(){ return { apps:[], installed:{}, aliases:{}, hidden:{}, deskPos:{}, removed:{}, installedTs:{}, aliasesTs:{}, hiddenTs:{}, deskPosTs:{}, folders:[], foldersRemoved:{} }; }
+function cleanTsMap(o){
+  var out = Object.create(null);
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
+  Object.keys(o).forEach(function(k){
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+    var n = Number(o[k]);
+    if (isFinite(n) && n !== 0) out[k] = n;
+  });
+  return out;
+}
+function saveFoldersRemoved(){
+  try {
+    var ks = Object.keys(foldersRemoved);
+    if (ks.length > 500) {
+      ks.sort(function(a,b){ return foldersRemoved[a] - foldersRemoved[b]; });
+      for (var i = 0; i < ks.length - 500; i++) delete foldersRemoved[ks[i]];
+    }
+    saveProfile();
+  } catch(e){ storageWriteFailed(e); }
+}
 function readProfile(addr){
   var key = profileKey(addr);
   try {
@@ -2382,7 +2387,13 @@ function readProfile(addr){
   return null;
 }
 function writeProfile(addr, data){
-  try { localStorage.setItem(profileKey(addr), JSON.stringify(data)); } catch(e){}
+  try {
+    localStorage.setItem(profileKey(addr), JSON.stringify(data));
+    return true;
+  } catch(e) {
+    storageWriteFailed(e);
+    return false;
+  }
 }
 function hasWalletProfiles(){
   for (var i=0;i<localStorage.length;i++){
@@ -2391,7 +2402,25 @@ function hasWalletProfiles(){
   }
   return false;
 }
+function migrateLegacyFolders(){
+  try {
+    var entries = localStorage.getItem(K_FOLDERS);
+    var tombstones = localStorage.getItem(K_FOLDERS_REMOVED);
+    if (entries === null && tombstones === null) return;
+    var saved = localStorage.getItem(K_ACTIVE);
+    var owner = saved && localStorage.getItem(profileKey(saved)) ? saved : 'guest';
+    var profile = readProfile(owner) || emptyProfile();
+    var legacy = JSON.parse(entries || '[]');
+    profile.foldersRemoved = mergeFolderTombstones(profile.foldersRemoved, JSON.parse(tombstones || '{}'));
+    profile.folders = mergeFolders(profile.folders, legacy, profile.foldersRemoved);
+    if (writeProfile(owner, profile)) {
+      localStorage.removeItem(K_FOLDERS);
+      localStorage.removeItem(K_FOLDERS_REMOVED);
+    }
+  } catch(e){ storageWriteFailed(e); }
+}
 function loadAll(){
+  migrateLegacyFolders();
   try {
     var savedActive = localStorage.getItem(K_ACTIVE);
     if (savedActive && localStorage.getItem(profileKey(savedActive))) activeAddr = savedActive;
@@ -2405,14 +2434,26 @@ function loadAll(){
   user.forEach(function(a){ if (a && a.name) byName[a.name] = a; });
   apps = Object.keys(byName).map(function(k){ return byName[k]; });
   installed = (p.installed && typeof p.installed === 'object' && !Array.isArray(p.installed)) ? p.installed : {};
+  installedTs = cleanTsMap(p.installedTs);
   aliases = (p.aliases && typeof p.aliases === 'object' && !Array.isArray(p.aliases)) ? p.aliases : {};
-  Object.keys(DEPRECATED_WEB).forEach(function(k){ delete aliases[k]; });
+  aliasesTs = cleanTsMap(p.aliasesTs);
+  Object.keys(DEPRECATED_WEB).forEach(function(k){
+    delete aliases[k];
+    if (!(aliasesTs[k] < 0)) aliasesTs[k] = -Date.now();
+  });
   Object.keys(DEFAULT_ALIASES).forEach(function(k){
+    if (aliasesTs[k] < 0) return;
     if (!aliases[k] || aliases[k] === OLD_DEFAULT_ALIASES[k] || aliases[k] === '域名ID靓号商城') aliases[k] = DEFAULT_ALIASES[k];
   });
   hidden = (p.hidden && typeof p.hidden === 'object' && !Array.isArray(p.hidden)) ? p.hidden : {};
+  hiddenTs = cleanTsMap(p.hiddenTs);
   deskPos = (p.deskPos && typeof p.deskPos === 'object' && !Array.isArray(p.deskPos)) ? p.deskPos : {};
+  deskPosTs = cleanTsMap(p.deskPosTs);
   removed = (p.removed && typeof p.removed === 'object' && !Array.isArray(p.removed)) ? p.removed : {};
+  folders = Array.isArray(p.folders) ? p.folders : [];
+  foldersRemoved = cleanTsMap(p.foldersRemoved);
+  absorbLwwMirror(removed);
+  enforceLwwDeletions();
   try {
     var gwV2 = localStorage.getItem('deweb.desktop.gateway.v2');
     if (!gwV2) {
@@ -2434,14 +2475,16 @@ try {
     try {
       var raw = a && a.url ? a.url : (a && a.sub ? ('https://' + a.sub + '.' + gateway + '/') : '');
       if (!raw) return '';
-      var x = new URL(raw);
-      var host = x.hostname.toLowerCase().replace(/^www\./,'');
-        return (x.protocol + '//' + host + x.pathname.replace(/\/+$/,'')).toLowerCase();
+      return webAppParts(raw).key;
     } catch(e) { return ''; }
   }
   var seenWeb = {}, deduped = [];
   apps.forEach(function(a){
-    var k = a && a.chain === 'web' ? webKeyOf(a) : '';
+    if (!a) return;
+    // A tombstoned entry stays in apps (hidden by isRemoved) but must not
+    // claim its URL, otherwise re-adding the same site is deleted again.
+    if (isRemoved(a.name)) { deduped.push(a); return; }
+    var k = a.chain === 'web' ? webKeyOf(a) : '';
     if (k && seenWeb[k]) return;
     if (k) seenWeb[k] = 1;
     deduped.push(a);
@@ -2460,7 +2503,13 @@ function saveProfile(){
     aliases: aliases,
     hidden: hidden,
     deskPos: deskPos,
-    removed: removed,
+    removed: lwwMirror(removed),
+    installedTs: installedTs,
+    aliasesTs: aliasesTs,
+    hiddenTs: hiddenTs,
+    deskPosTs: deskPosTs,
+    folders: folders,
+    foldersRemoved: foldersRemoved,
     order: apps.map(function(a){ return a.name; })
   });
 }
@@ -2474,45 +2523,249 @@ function titleOf(a){
 function saveAliases(){ saveProfile(); }
 function saveUserApps(){ saveProfile(); }
 function saveInstalled(){ saveProfile(); }
+// removed[name]: >0 = deleted at that ms, <0 = restored/cancel marker at
+// that ms, legacy 1/true = old delete. On merge, the later event wins.
+function removedStamp(v){
+  if (v === true) return 1;
+  if (typeof v === 'string' && v.trim() !== '') {
+    // Older clients stored the ms value as a string; parse it instead of
+    // collapsing every truthy string to the legacy marker 1.
+    var parsed = Number(v);
+    if (isFinite(parsed) && parsed !== 0) v = parsed;
+    else return 0;
+  }
+  if (typeof v === 'number' && isFinite(v)) {
+    if (v === 0) return 0;
+    // An absurd future timestamp is not clamped to now (that let it beat a
+    // legitimate local restore); drop the event entirely.
+    var now = Date.now();
+    if (Math.abs(v) > now + 86400000) return 0;
+    return v;
+  }
+  return 0;
+}
+function mergeRemovedMaps(a, b){
+  var out = Object.create(null);
+  Object.keys(a || {}).forEach(function(k){ out[k] = removedStamp(a[k]); });
+  Object.keys(b || {}).forEach(function(k){
+    var next = removedStamp(b[k]);
+    if (!Object.prototype.hasOwnProperty.call(out, k)) { out[k] = next; return; }
+    var cur = out[k], an = Math.abs(next), ac = Math.abs(cur);
+    if (an > ac || (an === ac && next >= 0)) out[k] = next;
+  });
+  return out;
+}
+function isRemoved(name){
+  var v = removed[name];
+  if (v === true) return true;
+  var now = Date.now();
+  if (typeof v === 'number') {
+    if (Math.abs(v) > now + 86400000) return false;
+    return v > 0;
+  }
+  if (typeof v === 'string') {
+    var n = Number(v);
+    if (!isFinite(n)) return v === 'true' || v === '1';
+    if (Math.abs(n) > now + 86400000) return false;
+    return n > 0;
+  }
+  return false;
+}
+function lwwStamp(v){
+  var n = Number(v);
+  if (!isFinite(n) || n === 0) return 0;
+  var now = Date.now();
+  return Math.abs(n) > now + 86400000 ? 0 : n;
+}
+// Merge one per-key map with its timestamp sidecar. Positive timestamp =
+// set, negative = deleted. Legacy values without timestamps keep the old
+// union behaviour, preferring the second argument (matching Object.assign).
+function mergeLwwField(aValues, bValues, aTs, bTs){
+  var values = Object.create(null), ts = Object.create(null), keys = Object.create(null);
+  [aValues, bValues, aTs, bTs].forEach(function(o){
+    if (o && typeof o === 'object') Object.keys(o).forEach(function(k){ keys[k] = 1; });
+  });
+  Object.keys(keys).forEach(function(k){
+    var a = lwwStamp(aTs && aTs[k]);
+    var b = lwwStamp(bTs && bTs[k]);
+    var av = aValues ? aValues[k] : undefined;
+    var bv = bValues ? bValues[k] : undefined;
+    if (!a && !b){
+      if (bv !== undefined) values[k] = bv;
+      else if (av !== undefined) values[k] = av;
+      return;
+    }
+    var aWins = Math.abs(a) > Math.abs(b) || (Math.abs(a) === Math.abs(b) && a >= b);
+    var t = aWins ? a : b;
+    var v = aWins ? av : bv;
+    if (t) ts[k] = t;
+    if (t > 0){
+      if (v === undefined) v = aWins ? bv : av;
+      if (v !== undefined) values[k] = v;
+    }
+  });
+  return { values: values, ts: ts };
+}
+// The previous Web build (ad41309e) preserves only known profile fields, so
+// the new LWW sidecars and folder tombstones are mirrored into `removed`
+// under reserved keys. Older clients keep that map through merge/push; newer
+// clients absorb it back into the sidecars on load.
+function lwwMirrorMaps(removedMap, maps){
+  var out = Object.create(null);
+  Object.keys(removedMap || {}).forEach(function(k){ out[k] = removedMap[k]; });
+  [['hidden', maps.hiddenTs], ['aliases', maps.aliasesTs],
+   ['deskPos', maps.deskPosTs], ['installed', maps.installedTs]].forEach(function(pair){
+    Object.keys(pair[1] || {}).forEach(function(k){
+      out[LWW_MIRROR_PREFIX + pair[0] + ':' + k] = pair[1][k];
+    });
+  });
+  Object.keys(maps.foldersRemoved || {}).forEach(function(id){
+    out[LWW_MIRROR_PREFIX + 'folder:' + id] = maps.foldersRemoved[id];
+  });
+  return out;
+}
+function lwwMirror(removedMap){
+  return lwwMirrorMaps(removedMap, {
+    hiddenTs: hiddenTs, aliasesTs: aliasesTs, deskPosTs: deskPosTs,
+    installedTs: installedTs, foldersRemoved: foldersRemoved
+  });
+}
+function absorbLwwMirror(removedMap, maps){
+  maps = maps || {
+    hiddenTs: hiddenTs, aliasesTs: aliasesTs, deskPosTs: deskPosTs,
+    installedTs: installedTs, foldersRemoved: foldersRemoved
+  };
+  Object.keys(removedMap || {}).forEach(function(k){
+    if (k.indexOf(LWW_MIRROR_PREFIX) !== 0) return;
+    var rest = k.slice(LWW_MIRROR_PREFIX.length);
+    var colon = rest.indexOf(':');
+    if (colon < 0) { delete removedMap[k]; return; }
+    var type = rest.slice(0, colon);
+    var key = rest.slice(colon + 1);
+    var incoming = lwwStamp(removedMap[k]);
+    var target = type === 'hidden' ? maps.hiddenTs
+      : type === 'aliases' ? maps.aliasesTs
+      : type === 'deskPos' ? maps.deskPosTs
+      : type === 'installed' ? maps.installedTs
+      : type === 'folder' ? maps.foldersRemoved : null;
+    if (!target || !incoming) { delete removedMap[k]; return; }
+    var current = lwwStamp(target[key] || 0);
+    if (Math.abs(incoming) > Math.abs(current)
+        || (Math.abs(incoming) === Math.abs(current) && incoming >= current)) {
+      target[key] = incoming;
+    }
+    delete removedMap[k];
+  });
+}
+function folderStamp(value){
+  return Math.max(0, lwwStamp(value));
+}
+function updateFolderStamp(folder){
+  folder.updatedAt = Math.max(Date.now(), folderStamp(folder.updatedAt) + 1);
+}
+function mergeFolderTombstones(a, b){
+  var out = Object.create(null);
+  [a || {}, b || {}].forEach(function(map){
+    Object.keys(map).forEach(function(id){
+      var stamp = folderStamp(map[id]);
+      if (stamp > (out[id] || 0)) out[id] = stamp;
+    });
+  });
+  return out;
+}
+function mergeFolders(a, b, tombstones){
+  var byId = new Map();
+  function contents(folder){
+    return JSON.stringify([folder.name, folder.apps || [],
+      folder.pos ? [folder.pos.x, folder.pos.y] : null]);
+  }
+  [].concat(Array.isArray(a) ? a : [], Array.isArray(b) ? b : []).forEach(function(folder){
+    if (!folder || typeof folder.id !== 'string' || !folder.id) return;
+    var stamp = folderStamp(folder.updatedAt);
+    var deletedAt = folderStamp(tombstones && tombstones[folder.id]);
+    if (deletedAt && deletedAt >= stamp) return;
+    var current = byId.get(folder.id);
+    var currentStamp = current ? folderStamp(current.updatedAt) : 0;
+    if (!current || stamp > currentStamp ||
+        (stamp === currentStamp && contents(folder) > contents(current))) {
+      byId.set(folder.id, folder);
+    }
+  });
+  return Array.from(byId.keys()).sort().map(function(id){ return byId.get(id); });
+}
+function enforceLwwDeletions(){
+  Object.keys(hiddenTs).forEach(function(k){ if (hiddenTs[k] < 0) delete hidden[k]; });
+  Object.keys(aliasesTs).forEach(function(k){ if (aliasesTs[k] < 0) delete aliases[k]; });
+  Object.keys(deskPosTs).forEach(function(k){ if (deskPosTs[k] < 0) delete deskPos[k]; });
+  Object.keys(installedTs).forEach(function(k){ if (installedTs[k] < 0) delete installed[k]; });
+  folders = mergeFolders(folders, [], foldersRemoved);
+}
 function mergeLocalProfiles(source, target){
   source = source || emptyProfile(); target = target || emptyProfile();
   var by = Object.create(null);
   (target.apps || []).forEach(function(a){ if (a && a.name) by[a.name] = a; });
   (source.apps || []).forEach(function(a){ if (a && a.name && !by[a.name]) by[a.name] = a; });
-  var fs = Object.create(null);
-  (target.folders || []).forEach(function(f){ if (f && f.id) fs[f.id] = f; });
-  (source.folders || []).forEach(function(f){ if (f && f.id && !fs[f.id]) fs[f.id] = f; });
+  var srcMaps = {
+    installedTs: source.installedTs || {}, aliasesTs: source.aliasesTs || {},
+    hiddenTs: source.hiddenTs || {}, deskPosTs: source.deskPosTs || {},
+    foldersRemoved: cleanTsMap(source.foldersRemoved)
+  };
+  var tgtMaps = {
+    installedTs: target.installedTs || {}, aliasesTs: target.aliasesTs || {},
+    hiddenTs: target.hiddenTs || {}, deskPosTs: target.deskPosTs || {},
+    foldersRemoved: cleanTsMap(target.foldersRemoved)
+  };
+  // Absorb the old-client mirror BEFORE the value merge; otherwise a stale
+  // positive value survives a newer negative timestamp.
+  absorbLwwMirror(source.removed, srcMaps);
+  absorbLwwMirror(target.removed, tgtMaps);
+  var instL = mergeLwwField(source.installed || {}, target.installed || {},
+                             srcMaps.installedTs, tgtMaps.installedTs);
+  var aliasL = mergeLwwField(source.aliases || {}, target.aliases || {},
+                              srcMaps.aliasesTs, tgtMaps.aliasesTs);
+  var hiddenL = mergeLwwField(source.hidden || {}, target.hidden || {},
+                               srcMaps.hiddenTs, tgtMaps.hiddenTs);
+  var posL = mergeLwwField(source.deskPos || {}, target.deskPos || {},
+                            srcMaps.deskPosTs, tgtMaps.deskPosTs);
+  var removedMerged = mergeRemovedMaps(source.removed || {}, target.removed || {});
+  var lwwMaps = {
+    hiddenTs: hiddenL.ts, aliasesTs: aliasL.ts, deskPosTs: posL.ts,
+    installedTs: instL.ts, foldersRemoved: mergeFolderTombstones(srcMaps.foldersRemoved, tgtMaps.foldersRemoved)
+  };
+  absorbLwwMirror(removedMerged, lwwMaps);
   return {
     apps: Object.keys(by).map(function(k){ return by[k]; }),
-    installed: Object.assign(Object.create(null), source.installed || {}, target.installed || {}),
-    aliases: Object.assign(Object.create(null), source.aliases || {}, target.aliases || {}),
-    hidden: Object.assign(Object.create(null), source.hidden || {}, target.hidden || {}),
-    deskPos: Object.assign(Object.create(null), source.deskPos || {}, target.deskPos || {}),
-    removed: Object.assign(Object.create(null), source.removed || {}, target.removed || {}),
+    installed: instL.values,
+    aliases: aliasL.values,
+    hidden: hiddenL.values,
+    deskPos: posL.values,
+    installedTs: lwwMaps.installedTs,
+    aliasesTs: lwwMaps.aliasesTs,
+    hiddenTs: lwwMaps.hiddenTs,
+    deskPosTs: lwwMaps.deskPosTs,
+    removed: lwwMirrorMaps(removedMerged, lwwMaps),
     order: (function(){
       var seen = Object.create(null), out = [];
       [].concat(source.order || [], target.order || [], Object.keys(by)).forEach(function(n){ if (typeof n === 'string' && !seen[n]) { seen[n] = 1; out.push(n); } });
       return out;
     })(),
-    folders: Object.keys(fs).map(function(k){ return fs[k]; })
+    folders: mergeFolders(target.folders, source.folders, lwwMaps.foldersRemoved),
+    foldersRemoved: lwwMaps.foldersRemoved
   };
 }
 function switchProfile(addr){
   var target = addr ? String(addr).toLowerCase() : 'guest';
   if (target === activeAddr) return;
   if (target !== 'guest' && activeAddr === 'guest'){
-    var guestP = readProfile('guest');
-    var targetP = readProfile(target);
-    if (guestP && targetP){
-      writeProfile(target, mergeLocalProfiles(guestP, targetP));
-    }
-  }
-  if (target !== 'guest' && !localStorage.getItem(profileKey(target)) && !hasWalletProfiles()){
     var guest = readProfile('guest');
-    if (guest){
-      var n = (guest.apps || []).length + Object.keys(guest.installed || {}).length
-        + Object.keys(guest.aliases || {}).length + Object.keys(guest.hidden || {}).length;
-      if (n) writeProfile(target, guest);
+    var existing = readProfile(target);
+    if (guest && (existing || !hasWalletProfiles())){
+      // Keep the legacy import of guest apps without importing guest folders.
+      var guestApps = Object.assign({}, guest, {folders:[], foldersRemoved:{}});
+      guestApps.removed = Object.fromEntries(Object.entries(guest.removed || {}).filter(function(entry){
+        return entry[0].indexOf(LWW_MIRROR_PREFIX + 'folder:') !== 0;
+      }));
+      writeProfile(target, mergeLocalProfiles(guestApps, existing || emptyProfile()));
     }
   }
   activeAddr = target;
@@ -2529,6 +2782,10 @@ function safeHttpUrl(u){
     if (x.username || x.password) return '';
     return x.href;
   } catch(e){ return ''; }
+}
+function safeNativeChain(v){
+  var s = String(v == null ? 'web' : v).toLowerCase();
+  return (s === 'bsc' || s === 'xlayer' || s === 'ethereum' || s === 'web') ? s : 'web';
 }
 function gwUrl(app){
   if (app && app.url) return safeHttpUrl(app.url);
@@ -2697,13 +2954,37 @@ function parseInput(raw){
   return { err: T('看不懂这个写法。BSC 用 2.1.tape，X Layer 用 1.2.2.tape，或 #ID@处理器。','Unrecognised format. Use 2.1.tape for BSC, 1.2.2.tape for X Layer, or #ID@cpu.') };
 }
 
+// One name/key normalizer for every Web app. Kept short enough that the
+// backward-compatible ~lww: mirror key (prefix + type + ':' + name) stays
+// under the old client's 200-character key cap.
+var MAX_APP_NAME = 184;
+function limitAppName(name){
+  name = String(name || '');
+  if (name.length <= MAX_APP_NAME) return name;
+  var h = 2166136261;
+  for (var i = 0; i < name.length; i++) {
+    h ^= name.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return name.slice(0, MAX_APP_NAME - 9) + '~' +
+    ('00000000' + (h >>> 0).toString(16)).slice(-8);
+}
+function webAppParts(raw){
+  var u = new URL(String(raw || ''));
+  var host = u.hostname.toLowerCase().replace(/^www\./, '') + (u.port ? ':' + u.port : '');
+  var suffix = (u.pathname === '/' ? '' : u.pathname) + (u.search || '') + (u.hash || '');
+  return {
+    host: host,
+    suffix: suffix,
+    name: limitAppName('web:' + host + suffix),
+    key: u.protocol + '//' + host + (u.pathname || '/') + (u.search || '') + (u.hash || '')
+  };
+}
 function appFromUrl(p){
-  var u;
-  try { u = new URL(p.url); } catch(e){ return { err: T('URL 格式不对','Invalid URL') }; }
-  var path = (u.pathname === '/' ? '' : u.pathname) + (u.search || '');
-  var host = u.hostname + path;
-  return { name:'web:' + host, url:p.url, sub:null, chain:'web', tokenId:null, cpuIdx:null, area:null,
-           cpuName:u.hostname, files:null, zh:host, part:'WEB', manual:true };
+  var w;
+  try { w = webAppParts(p.url); } catch(e){ return { err: T('URL 格式不对','Invalid URL') }; }
+  return { name:w.name, url:p.url, sub:null, chain:'web', tokenId:null, cpuIdx:null, area:null,
+           cpuName:w.host, files:null, zh:w.host + w.suffix, part:'WEB', manual:true };
 }
 function appFromName(p){
   var chain = p.area === null ? 'bsc' : (AREA_CHAIN[p.area] || null);
@@ -2722,7 +3003,7 @@ function esc(s){
   });
 }
 function matches(a){
-  if (removed[a.name]) return false;
+  if (isRemoved(a.name)) return false;
   if (filter === 'hidden') return !!hidden[a.name];
   if (hidden[a.name]) return false;
   if (filter === 'installed' && !installed[a.name]) return false;
@@ -2742,27 +3023,31 @@ function pinRows(){
   return out;
 }
 
-function pruneEmptyFolders(){
-  var before = folders.length;
-  folders = folders.filter(function(f){
-    if (!f) return false;
-    f.apps = (f.apps || []).filter(function(n){ return apps.some(function(a){ return a.name === n; }); });
-    return f.apps.length > 0;
-  });
-  if (folders.length !== before) saveFolders();
-}
 function appWebHost(a){
   try {
     if (!a || !a.url) return '';
     return new URL(a.url).hostname.toLowerCase().replace(/^www\./,'');
   } catch(e) { return ''; }
 }
+function appWebKey(a){
+  // Dedupe by full URL, not host: two different apps may legitimately live
+  // on the same host under different paths or query strings.
+  try {
+    var raw = a && a.url ? a.url
+      : (a && a.sub ? ('https://' + a.sub + '.' + gateway + '/') : '');
+    if (!raw) return '';
+    return webAppParts(raw).key;
+  } catch(e) { return ''; }
+}
 function dedupeAppsByHost(){
   var seen = {}, out = [];
   apps.forEach(function(a){
-    var host = appWebHost(a);
-    if (host && seen[host]) return;
-    if (host) seen[host] = 1;
+    // A removed (tombstoned) entry must not block a newly added site on the
+    // same URL; keep it in `apps` (hidden by isRemoved) without claiming the key.
+    if (isRemoved(a.name)) { out.push(a); return; }
+    var key = appWebKey(a);
+    if (key && seen[key]) return;
+    if (key) seen[key] = 1;
     out.push(a);
   });
   if (out.length !== apps.length){
@@ -2772,7 +3057,6 @@ function dedupeAppsByHost(){
 }
 function render(){
   dedupeAppsByHost();
-  pruneEmptyFolders();
   var list = apps.filter(matches).sort(function(a, b){
     var ia = installed[a.name] ? 0 : 1, ib = installed[b.name] ? 0 : 1;
     if (ia !== ib) return ia - ib;
@@ -2821,12 +3105,12 @@ function render(){
     }).join('');
   }
 
-  var cAll  = apps.filter(function(a){ return !hidden[a.name] && !removed[a.name]; }).length;
-  var cBsc  = apps.filter(function(a){ return a.chain === 'bsc' && !hidden[a.name] && !removed[a.name]; }).length;
-  var cXl   = apps.filter(function(a){ return a.chain === 'xlayer' && !hidden[a.name] && !removed[a.name]; }).length;
-  var cInst = apps.filter(function(a){ return installed[a.name] && !hidden[a.name] && !removed[a.name]; }).length;
-  var cWeb  = apps.filter(function(a){ return a.chain === 'web' && !hidden[a.name] && !removed[a.name]; }).length;
-  var cHide = apps.filter(function(a){ return hidden[a.name] && !removed[a.name]; }).length;
+  var cAll  = apps.filter(function(a){ return !hidden[a.name] && !isRemoved(a.name); }).length;
+  var cBsc  = apps.filter(function(a){ return a.chain === 'bsc' && !hidden[a.name] && !isRemoved(a.name); }).length;
+  var cXl   = apps.filter(function(a){ return a.chain === 'xlayer' && !hidden[a.name] && !isRemoved(a.name); }).length;
+  var cInst = apps.filter(function(a){ return installed[a.name] && !hidden[a.name] && !isRemoved(a.name); }).length;
+  var cWeb  = apps.filter(function(a){ return a.chain === 'web' && !hidden[a.name] && !isRemoved(a.name); }).length;
+  var cHide = apps.filter(function(a){ return hidden[a.name] && !isRemoved(a.name); }).length;
   document.getElementById('nAll').textContent = cAll;
   document.getElementById('nBsc').textContent = cBsc;
   document.getElementById('nXl').textContent = cXl;
@@ -2856,12 +3140,12 @@ document.getElementById('grid').addEventListener('click', function(e){
     }
     if (act === 'rename'){ openRename(app); return; }
     if (act === 'open'){ closePreview(); openApp(app); return; }
-    if (act === 'hide'){ hidden[app.name] = 1; saveHidden(); render(); return; }
-    if (act === 'restore'){ delete hidden[app.name]; saveHidden(); render(); return; }
-    if (act === 'install'){ installed[app.name] = 1; saveInstalled(); render(); return; }
+    if (act === 'hide'){ hidden[app.name] = 1; hiddenTs[app.name] = Date.now(); saveHidden(); render(); return; }
+    if (act === 'restore'){ delete hidden[app.name]; hiddenTs[app.name] = -Date.now(); saveHidden(); render(); return; }
+    if (act === 'install'){ installed[app.name] = 1; installedTs[app.name] = Date.now(); saveInstalled(); render(); return; }
   }
   /* 卡片正文单击 = 在窗口容器里打开（预览）；↗ 按钮 = 真标签 */
-  if (!installed[app.name]) { installed[app.name] = 1; saveInstalled(); render(); }
+  if (!installed[app.name]) { installed[app.name] = 1; installedTs[app.name] = Date.now(); saveInstalled(); render(); }
   var refEl = card.querySelector('.ref');
   openWindow(app, refEl ? refEl.textContent : '');
 });
@@ -2967,10 +3251,20 @@ document.getElementById('addOk').onclick = function(){
   }
   try { closeModal(); } catch(e) {}
   confirmAddToDesktop(function(){
-  if (removed[app.name]) delete removed[app.name];
+  removed[app.name] = -Date.now(); // cancel marker beats stale tombstones from other devices
   var exists = apps.filter(function(a){ return a.name === app.name; })[0];
   if (exists){
+    try {
+      if (app.chain === 'web' && app.url && exists.url && /^https:/i.test(app.url)) {
+        var np = webAppParts(app.url), op = webAppParts(exists.url);
+        if (np.host === op.host && np.suffix === op.suffix && np.key !== op.key) {
+          exists.url = app.url;
+          saveUserApps();
+        }
+      }
+    } catch(e) {}
     delete hidden[app.name];
+    hiddenTs[app.name] = -Date.now();
     saveProfile();
     addMsg.textContent = T('已恢复','Restored') + ' \u00b7 ' + app.name;
     addMsg.className = 'msg ok';
@@ -3021,13 +3315,13 @@ function renderStats(){
   days.forEach(function(k){ if(now - new Date(k+'T00:00:00').getTime() < 7*86400000) week += (stats.days[k].events.app_open||0); });
   var top=statsTop(8);
   body.innerHTML = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0 12px">'+
-    '<div class="tip-addr" style="padding:11px"><b style="color:var(--silk);font-size:18px">'+(ev.app_open||0)+'</b><br><span style="color:var(--dim);font-size:9px">站点打开</span></div>'+
-    '<div class="tip-addr" style="padding:11px"><b style="color:var(--silk);font-size:18px">'+(week||0)+'</b><br><span style="color:var(--dim);font-size:9px">本周打开</span></div>'+
-    '<div class="tip-addr" style="padding:11px"><b style="color:var(--silk);font-size:18px">'+(today.events.app_open||0)+'</b><br><span style="color:var(--dim);font-size:9px">今日打开</span></div>'+
-    '<div class="tip-addr" style="padding:11px"><b style="color:var(--silk);font-size:18px">'+days.length+'</b><br><span style="color:var(--dim);font-size:9px">活跃天数</span></div>'+
+    '<div class="tip-addr" style="padding:11px"><b style="color:var(--silk);font-size:18px">'+esc(ev.app_open||0)+'</b><br><span style="color:var(--dim);font-size:9px">站点打开</span></div>'+
+    '<div class="tip-addr" style="padding:11px"><b style="color:var(--silk);font-size:18px">'+esc(week||0)+'</b><br><span style="color:var(--dim);font-size:9px">本周打开</span></div>'+
+    '<div class="tip-addr" style="padding:11px"><b style="color:var(--silk);font-size:18px">'+esc(today.events.app_open||0)+'</b><br><span style="color:var(--dim);font-size:9px">今日打开</span></div>'+
+    '<div class="tip-addr" style="padding:11px"><b style="color:var(--silk);font-size:18px">'+esc(days.length)+'</b><br><span style="color:var(--dim);font-size:9px">活跃天数</span></div>'+
     '</div>'+
     '<div style="font:9px var(--mono);color:var(--copper);letter-spacing:.12em;margin:12px 0 6px">TOP SITES</div>'+
-    (top.length ? top.map(function(n,i){ return '<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed var(--lg-rim-soft);font:10px var(--mono);color:var(--silk2)"><span>'+String(i+1).padStart(2,'0')+' · '+esc(n)+'</span><b style="color:var(--pad)">'+stats.apps[n]+'</b></div>'; }).join('') : '<div style="color:var(--dim);font:10px var(--mono)">还没有数据。</div>')+
+    (top.length ? top.map(function(n,i){ return '<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed var(--lg-rim-soft);font:10px var(--mono);color:var(--silk2)"><span>'+String(i+1).padStart(2,'0')+' · '+esc(n)+'</span><b style="color:var(--pad)">'+esc(stats.apps[n])+'</b></div>'; }).join('') : '<div style="color:var(--dim);font:10px var(--mono)">还没有数据。</div>')+
     '<div style="margin-top:12px;font:9px var(--mono);color:var(--dim);line-height:1.8">FIRST '+esc(stats.first||'—')+'<br>LAST '+esc(stats.last||'—')+'</div>';
 }
 function openStats(){
@@ -3083,6 +3377,7 @@ function saveRename(){
   if (v.length > 40){ renameMsg.textContent = T('最多 40 个字符','Maximum 40 characters'); renameMsg.className = 'msg bad'; return; }
   if (v) aliases[renameTarget.name] = v;
   else delete aliases[renameTarget.name];
+  aliasesTs[renameTarget.name] = v ? Date.now() : -Date.now();
   saveAliases();
   refreshTitles(renameTarget.name);
   closeRename();
@@ -3158,7 +3453,7 @@ try { var pinRaw = JSON.parse(localStorage.getItem(K_PINS) || '[]'); if (Array.i
 function savePins(){ try { localStorage.setItem(K_PINS, JSON.stringify(pinnedTasks)); } catch(e) {} }
 function normPinUrl(u){ try { var x = new URL(String(u)); return x.origin + x.pathname.replace(/\/+$/,''); } catch(e) { return String(u || ''); } }
 function samePinSite(a,b){ return !!a && !!b && normPinUrl(a) === normPinUrl(b); }
-function findAppByUrl(u){ var host=''; try { host = new URL(String(u)).hostname; } catch(e) {} if (!host) return null; for (var i=0;i<apps.length;i++){ try { var x = new URL(gwUrl(apps[i])); if (x.hostname === host) return apps[i]; } catch(e) {} } return null; }
+function findAppByUrl(u){ var host=''; try { host = new URL(String(u)).hostname; } catch(e) {} if (!host) return null; for (var i=0;i<apps.length;i++){ var a = apps[i]; if (!a || !a.name || isRemoved(a.name)) continue; try { var x = new URL(gwUrl(a)); if (x.hostname === host) return a; } catch(e) {} } return null; }
 if (window.dewebShell && dewebShell.onSiteEvent){
   dewebShell.onSiteEvent(function(d){
     if (!d || !d.key) return;
@@ -3215,14 +3510,14 @@ function openWindow(app, ref){
   trackStat('app_open', app.name);
   /* Electron 里不再用 iframe：全部站点交给原生 BrowserWindow。 */
   if (window.dewebShell && window.dewebShell.isElectron){
-    if (window.dewebShell.openSite) window.dewebShell.openSite(gwUrl(app), app.chain || 'web');
+    if (window.dewebShell.openSite) window.dewebShell.openSite(gwUrl(app), safeNativeChain(app.chain));
     else window.open(gwUrl(app), '_blank', 'noopener');
     return;
   }
   /* Android WebView shell: a real top-level site WebView keeps the native
      wallet bridge and avoids cross-origin iframe blocks. */
   if (window.dewebNative && window.dewebNative.openSite){
-    window.dewebNative.openSite(gwUrl(app), app.chain || 'web');
+    window.dewebNative.openSite(gwUrl(app), safeNativeChain(app.chain));
     return;
   }
   if (wins[app.name]){
@@ -3460,7 +3755,9 @@ function walletIdentityChanged(next){
   if (prev && prev !== a) { cloudWalletChanged(); return; }
   if (!prev && a && window.__dewebCloudAddress && a !== String(window.__dewebCloudAddress).toLowerCase()) cloudWalletChanged();
 }
+var walletConnectEpoch = 0;
 async function disconnectWallet(){
+  walletConnectEpoch++;
   // Clear visible/local state first. The provider revoke below is best-effort
   // and some wallets never resolve it; waiting first made the UI look stuck.
   walletAccount = null;
@@ -3482,6 +3779,7 @@ async function disconnectWallet(){
   } catch(e){}
 }
 async function connectWallet(){
+  var attempt = ++walletConnectEpoch;
   var p = ethProvider();
   if (!p){
     showDialog('NO WALLET', T('没有检测到钱包扩展。请用带钱包的浏览器，或安装 MetaMask / OKX Wallet。','No wallet extension detected. Use a wallet-enabled browser or install MetaMask / OKX Wallet.'), { cancel: false });
@@ -3489,16 +3787,21 @@ async function connectWallet(){
   }
   try {
     var acc = await p.request({ method: 'eth_requestAccounts' });
+    if (attempt !== walletConnectEpoch) return null;
     walletAccount = acc && acc[0] ? acc[0] : null;
     walletUserConnected = !!walletAccount;
     window.__dewebWalletDisconnected = !walletAccount;
     walletIdentityChanged(walletAccount);
-    try { walletChain = await p.request({ method: 'eth_chainId' }); } catch(e){}
+    var nextChain = null;
+    try { nextChain = await p.request({ method: 'eth_chainId' }); } catch(e){}
+    if (attempt !== walletConnectEpoch) return null;
+    walletChain = nextChain;
     switchProfile(walletAccount);
     paintWallet();
     if (walletAccount) openWalletModal();
     return walletAccount;
   } catch(e){
+    if (attempt !== walletConnectEpoch) return null;
     if (e && e.code !== 4001) showDialog('WALLET', e.message || T('连接失败','Connection failed'), { cancel: false });
     return null;
   }
@@ -3531,6 +3834,7 @@ var provider = ethProvider();
 if (provider && provider.on){
   provider.on('accountsChanged', function(acc){
     if (!walletUserConnected) return;
+    walletConnectEpoch++;
     walletAccount = acc && acc[0] ? acc[0] : null;
     window.__dewebWalletDisconnected = !walletAccount;
     walletIdentityChanged(walletAccount);
@@ -3549,10 +3853,10 @@ var K_MODE = 'deweb.desktop.mode.v1';
 var shellMode = 'library';
 var shellChain = 'all';
 
-function visibleApps(){ return apps.filter(function(a){ return !hidden[a.name] && !removed[a.name]; }); }
+function visibleApps(){ return apps.filter(function(a){ return !hidden[a.name] && !isRemoved(a.name); }); }
 function shellApps(){
-  if (shellChain === 'hidden') return apps.filter(function(a){ return !!hidden[a.name] && !removed[a.name]; });
-  return apps.filter(function(a){ return !hidden[a.name] && !removed[a.name] && (shellChain === 'all' || a.chain === shellChain); });
+  if (shellChain === 'hidden') return apps.filter(function(a){ return !!hidden[a.name] && !isRemoved(a.name); });
+  return apps.filter(function(a){ return !hidden[a.name] && !isRemoved(a.name) && (shellChain === 'all' || a.chain === shellChain); });
 }
 function iconContract(a){
   if (a.tokenId == null) return '';
@@ -3609,8 +3913,8 @@ function iconHTML(a, cls, style){
 }
 function openByName(name){
   var app = apps.filter(function(a){ return a.name === name; })[0];
-  if (!app || removed[name]) return;
-  if (!installed[app.name]){ installed[app.name] = 1; saveInstalled(); render(); }
+  if (!app || isRemoved(name)) return;
+  if (!installed[app.name]){ installed[app.name] = 1; installedTs[app.name] = Date.now(); saveInstalled(); render(); }
   openWindow(app, '');
 }
 function addWebShortcut(item){
@@ -3620,25 +3924,13 @@ function addWebShortcutNow(item){
   try {
     var u = new URL(String(item && item.url || ''));
     if (!/^https?:$/.test(u.protocol)) return;
-    var host = u.hostname.replace(/^www\./i, '');
-    var path = u.pathname.replace(/\/+$/,'');
-    var name = 'web:' + host + (path && path !== '/' ? path : '');
-    function webKey(raw){
-      try {
-        var x = new URL(String(raw || ''));
-        var host = x.hostname.toLowerCase().replace(/^www\./,'');
-        return (x.protocol + '//' + host + x.pathname.replace(/\/+$/,'')).toLowerCase();
-      } catch(e) { return ''; }
-    }
-    var incomingKey = webKey(u.href);
+    var w = webAppParts(u.href);
+    var name = w.name, host = w.host;
+    var incomingKey = w.key;
     var existing = apps.filter(function(a){
       if (a.name === name) return true;
       if (!a.url) return false;
-      try {
-        var ah = new URL(a.url).hostname.toLowerCase().replace(/^www\./,'');
-        if (ah === host) return true;
-      } catch(e) {}
-      return !!(incomingKey && webKey(a.url) === incomingKey);
+      try { return webAppParts(a.url).key === incomingKey; } catch(e) { return false; }
     })[0];
     if (!existing){
       existing = {
@@ -3650,11 +3942,71 @@ function addWebShortcutNow(item){
       };
       apps.push(existing);
       saveUserApps();
+    } else if (u.protocol === 'https:' && existing.url) {
+      // http and https share a display name but have different keys. Adding
+      // the https version must upgrade the existing card instead of being
+      // swallowed by a name match that keeps the stale http URL.
+      try {
+        var old = webAppParts(existing.url);
+        if (old.host === w.host && old.suffix === w.suffix && old.key !== incomingKey) {
+          existing.url = u.href;
+          saveUserApps();
+        }
+      } catch(e) {}
     }
-    delete hidden[existing.name]; delete removed[existing.name]; installed[existing.name] = 1;
+    delete hidden[existing.name]; hiddenTs[existing.name] = -Date.now();
+    removed[existing.name] = -Date.now(); installed[existing.name] = 1;
+    installedTs[existing.name] = Date.now();
     saveProfile(); render();
     trackStat('add_to_desktop', existing.name);
   } catch(e) {}
+}
+function addToDesktopMode(){
+  try {
+    if (window.dewebShell && typeof window.dewebShell.createDesktopShortcut === 'function') return 'pc';
+    if (window.dewebShell && typeof window.dewebShell.pinSite === 'function') {
+      return window.__dewebPinSupported === true ? 'android' : 'unsupported';
+    }
+  } catch(e){}
+  // A shell without either capability is an outdated client, not a browser.
+  try { if (window.dewebShell) return 'outdated'; } catch(e){}
+  return 'browser';
+}
+function addToDesktop(app){
+  if (!app) return;
+  var url = app.url ? safeHttpUrl(app.url) : gwUrl(app);
+  if (!url){
+    showDialog(T('添加到桌面','ADD TO DESKTOP'), T('该站点没有可用的网址。','This site has no usable URL.'));
+    return;
+  }
+  if (!/^https:\/\//i.test(url)){
+    showDialog(T('仅支持 HTTPS','HTTPS ONLY'), T('桌面快捷方式只支持 https 站点。','Desktop shortcuts require an https site.'));
+    return;
+  }
+  var title = titleOf(app) || app.name || '';
+  var chain = safeNativeChain(app.chain);
+  var mode = addToDesktopMode();
+  if (mode === 'pc' && window.dewebShell && window.dewebShell.createDesktopShortcut){
+    window.dewebShell.createDesktopShortcut(url, title, chain);
+    return;
+  }
+  if (mode === 'android' && window.dewebShell && window.dewebShell.pinSite){
+    window.dewebShell.pinSite({ url: url, title: title, chain: chain });
+    return;
+  }
+  if (mode === 'unsupported'){
+    showDialog(T('仅支持 Android','ANDROID ONLY'), T('当前系统不支持桌面快捷方式。','Desktop shortcuts are not supported on this system.'));
+    return;
+  }
+  if (mode === 'outdated'){
+    showDialog(T('客户端版本过旧','CLIENT OUTDATED'),
+      T('当前 DeWEB Desk 版本不支持添加到桌面，请升级客户端后再试。',
+        'This DeWEB Desk version cannot create desktop shortcuts. Please update the client.'));
+    return;
+  }
+  showDialog(T('添加到桌面','ADD TO DESKTOP'),
+    T('当前浏览器不能直接创建系统快捷方式。\n\n请使用 DeWEB Desk 客户端；或在浏览器菜单中选择“添加到主屏幕/安装应用”。',
+      'This browser cannot create a native shortcut.\n\nUse the DeWEB Desk client, or the browser menu "Add to Home screen / Install app".'));
 }
 function folderById(id){ return folders.filter(function(f){ return f.id === id; })[0] || null; }
 function folderHTML(f, x, y){
@@ -3670,7 +4022,7 @@ function openFolderEditor(folder){
   mask.innerHTML = '<div class="modal"><div class="hd"><span>' + (isNew ? T('新建文件夹','NEW FOLDER') : T('编辑文件夹','EDIT FOLDER')) + '</span><span class="fx" style="cursor:pointer;color:var(--dim)">ESC</span></div>' +
     '<div class="bd"><label class="field">' + T('名称','NAME') + '<input id="folderName" type="text" value="' + esc(folder ? folder.name : '') + '" autocomplete="off"></label>' +
     '<div class="small" style="margin-top:8px">' + T('选择要放进文件夹的应用','Choose apps for this folder') + '</div>' +
-    '<div class="folder-list">' + apps.map(function(a){
+    '<div class="folder-list">' + apps.filter(function(a){ return !isRemoved(a.name); }).map(function(a){
       return '<label class="folder-row"><input type="checkbox" data-app="' + esc(a.name) + '"' + (selected[a.name] ? ' checked' : '') + '><span>' + esc(titleOf(a)) + '</span></label>';
     }).join('') + '</div></div>' +
     '<div class="ft">' + (isNew ? '' : '<button class="btn" id="folderDelete">'+T('删除','DELETE')+'</button>') + '<button class="btn" id="folderCancel">'+T('取消','CANCEL')+'</button><button class="btn on" id="folderSave">'+T('保存','SAVE')+'</button></div></div>';
@@ -3686,27 +4038,26 @@ function openFolderEditor(folder){
     if (!name){ mask.querySelector('#folderName').focus(); return; }
     var picked = [];
     mask.querySelectorAll('input[data-app]:checked').forEach(function(c){ picked.push(c.getAttribute('data-app')); });
-    if (isNew) folders.push({ id:'f' + Date.now(), name:name, apps:picked });
-    else { folder.name = name; folder.apps = picked; }
+    if (isNew) {
+      folders.push({ id:'f' + Date.now() + '-' + Math.random().toString(36).slice(2),
+        name:name, apps:picked, updatedAt:Date.now() });
+    } else {
+      folder.name = name; folder.apps = picked; updateFolderStamp(folder);
+    }
     saveFolders(); render(); close();
   };
   setTimeout(function(){ mask.querySelector('#folderName').focus(); }, 30);
 }
 function deleteFolder(id){
   var f = folderById(id); if (!f) return;
-  var restore = (f.apps || []).slice();
-  showDialog(T('删除文件夹','DELETE FOLDER'), T('删除「' + f.name + '」？\n\n文件夹里的站点会自动恢复到桌面。','Delete "' + f.name + '"?\n\nIts sites will be moved back to the desktop.'), {
+  showDialog(T('删除文件夹','DELETE FOLDER'), T('删除「' + f.name + '」？\n\n只删除文件夹，成员的安装/隐藏状态保持不变。','Delete "' + f.name + '"?\n\nOnly the folder is removed; member state stays as-is.'), {
     ok: T('删除','DELETE'),
     onOk: function(){
-      restore.forEach(function(n){
-        if (apps.some(function(a){ return a.name === n; })){
-          installed[n] = 1;
-          delete hidden[n];
-          delete removed[n];
-        }
-      });
+      // Do not write per-app installed/hidden/removed events here: deleting
+      // a folder must not unhide members or override another device's state.
+      foldersRemoved[id] = Math.max(Date.now(), folderStamp(f.updatedAt));
       folders = folders.filter(function(x){ return x.id !== id; });
-      saveFolders(); saveProfile(); render();
+      saveFoldersRemoved(); render();
     }
   });
 }
@@ -3714,7 +4065,7 @@ function openFolder(id){
   var f = folderById(id); if (!f) return;
   var mask = document.createElement('div');
   mask.className = 'mask on';
-  var list = (f.apps || []).map(function(n){ return apps.filter(function(a){ return a.name === n; })[0]; }).filter(Boolean);
+  var list = (f.apps || []).map(function(n){ return apps.filter(function(a){ return a.name === n; })[0]; }).filter(Boolean).filter(function(a){ return !isRemoved(a.name); });
   mask.innerHTML = '<div class="modal"><div class="hd"><span>' + esc(f.name) + '</span><span class="fx" style="cursor:pointer;color:var(--dim)">ESC</span></div>' +
     '<div class="bd">' + (list.length ? '<div class="folder-grid">' + list.map(function(a){ return iconHTML(a, 'sicon'); }).join('') + '</div>' : '<div class="vac">文件夹是空的。点编辑添加应用。</div>') + '</div>' +
     '<div class="ft"><button class="btn" id="folderEdit">编辑</button><button class="btn on" id="folderDone">关闭</button></div></div>';
@@ -3740,9 +4091,14 @@ function arrangeDesktop(){
     if (ra != null || rb != null) return (ra == null ? 999 : ra) - (rb == null ? 999 : rb);
     return 0;
   });
+  // Tombstone every cleared position; otherwise a positive-timestamped
+  // sidecar from another device can bring the old layout back on merge.
+  Object.keys(deskPos).forEach(function(k){ deskPosTs[k] = -Date.now(); });
   deskPos = {};
-  folders.forEach(function(f){ try { delete f.pos; } catch(e) {} });
-  saveProfile(); saveFolders(); render();
+  folders.forEach(function(f){
+    if (f.pos) { delete f.pos; updateFolderStamp(f); }
+  });
+  saveFolders(); render();
 }
 
 function renderDeskIcons(){
@@ -3834,6 +4190,7 @@ function renderDeskTasks(){
   var box = document.getElementById('deskTasks'); if (!box) return;
   var parts = [], usedNative = {}, usedWeb = {};
   pinnedTasks.forEach(function(pin, idx){
+    if (pin.name && isRemoved(pin.name)) return;
     var nativeKey = null, webName = null;
     Object.keys(nativeSites).forEach(function(k){ if (!nativeKey && samePinSite(pin.url, nativeSites[k].url || k)) nativeKey = k; });
     if (pin.name && wins[pin.name]) webName = pin.name;
@@ -3911,6 +4268,7 @@ function removePinnedTask(idx){
 }
 function openPinnedTask(idx){
   var pin = pinnedTasks[idx]; if (!pin) return;
+  if (pin.name && isRemoved(pin.name)) return;
   var pinUrl = safeHttpUrl(pin.url); if (!pinUrl) return;
   var nk = nativeForPin(pin);
   if (nk){ try { if (window.dewebShell && dewebShell.focusSite) dewebShell.focusSite(nk); } catch(e) {} return; }
@@ -3918,7 +4276,7 @@ function openPinnedTask(idx){
   var app = pin.name ? apps.filter(function(a){ return a.name === pin.name; })[0] : findAppByUrl(pinUrl);
   if (app){ openWindow(app); return; }
   try {
-    if (window.dewebShell && dewebShell.openSite) dewebShell.openSite(pinUrl, pin.chain || 'web');
+    if (window.dewebShell && dewebShell.openSite) dewebShell.openSite(pinUrl, safeNativeChain(pin.chain));
     else window.open(pinUrl, '_blank', 'noopener,noreferrer');
   } catch(e) {}
 }
@@ -4090,12 +4448,6 @@ function applyLanguage(){
   setTxt('walletDone', '完成', 'DONE');
   setTxt('wallReset', '重置', 'RESET');
   setTxt('wallDone', '完成', 'DONE');
-  setTxt('tipBtn', '打赏', 'TIP');
-  setTxt('deskTip', '打赏', 'TIP');
-  setTxt('tipTitle', '打赏 / TIP', 'TIP');
-  setTxt('tipDesc', '支持这个桌面和后续开发。地址固定，复制后到钱包里转账即可。', 'Support this desktop and future work. Copy the fixed address and send from your wallet.');
-  setTxt('tipCopy', '复制地址', 'COPY ADDRESS');
-  setTxt('tipCancel', '关闭', 'CLOSE');
   setTxt('dialogCancel', '取消', 'CANCEL');
   setTxt('addCancel', '取消', 'CANCEL');
   setTxt('deskWall', '壁纸', 'WALL');
@@ -4104,7 +4456,7 @@ function applyLanguage(){
   setTxt('mApps', '应用', 'APPS');
   setTxt('mStats', '统计', 'STATS');
   setTxt('mDesk', '桌面', 'DESKTOP');
-  var ctxMap = { open:['打开','OPEN'], rename:['备注','RENAME'], hide:['隐藏','HIDE'], restore:['恢复','RESTORE'], delete:['删除','DELETE'] };
+  var ctxMap = { open:['打开','OPEN'], rename:['备注','RENAME'], hide:['隐藏','HIDE'], restore:['恢复','RESTORE'], delete:['删除','DELETE'], pin:['添加到桌面','ADD TO DESKTOP'] };
   Array.prototype.forEach.call(document.querySelectorAll('[data-ctx]'), function(b){
     var v = ctxMap[b.getAttribute('data-ctx')];
     if (v) b.textContent = en ? v[1] : v[0];
@@ -4133,7 +4485,6 @@ function applyLanguage(){
   });
   var wu = document.querySelector('.wallupload');
   if (wu && wu.firstChild) wu.firstChild.nodeValue = en ? 'UPLOAD IMAGE' : '上传图片';
-  if (typeof tipSync === 'function') tipSync();
   syncLangBtns();
   if (typeof paintWallet === 'function') paintWallet();
 }
@@ -4162,25 +4513,35 @@ function getWallDb(){
     req.onsuccess = function(){ resolve(req.result); };
     req.onerror = function(){ reject(req.error || new Error('IndexedDB open failed')); };
   });
+  // A transient open failure must not poison every later wallpaper read.
+  wallDbPromise.catch(function(){ wallDbPromise = null; });
   return wallDbPromise;
 }
-function wallPut(mode, data){
+function wallPut(mode, data, owner){
   return getWallDb().then(function(db){
     return new Promise(function(resolve, reject){
       var tx = db.transaction('walls', 'readwrite');
       tx.objectStore('walls').put(String(data), mode);
+      tx.objectStore('walls').put(owner || 'guest', 'owner:' + mode);
       tx.oncomplete = function(){ resolve(true); };
       tx.onerror = function(){ reject(tx.error); };
     });
   });
 }
-function wallGet(mode){
+function wallGet(mode, owner){
   return getWallDb().then(function(db){
     return new Promise(function(resolve, reject){
       var tx = db.transaction('walls', 'readonly');
-      var req = tx.objectStore('walls').get(mode);
-      req.onsuccess = function(){ resolve(req.result || ''); };
-      req.onerror = function(){ reject(req.error); };
+      var store = tx.objectStore('walls');
+      var image = store.get(mode);
+      var savedOwner = owner ? store.get('owner:' + mode) : null;
+      tx.oncomplete = function(){
+        // Older wallpapers have no owner record. They must remain readable
+        // (and migratable) instead of being treated as another user's image.
+        var saved = savedOwner && savedOwner.result;
+        resolve(saved && saved !== owner ? '' : (image.result || ''));
+      };
+      tx.onabort = function(){ reject(tx.error); };
     });
   });
 }
@@ -4189,6 +4550,7 @@ function wallDel(mode){
     return new Promise(function(resolve, reject){
       var tx = db.transaction('walls', 'readwrite');
       tx.objectStore('walls').delete(mode);
+      tx.objectStore('walls').delete('owner:' + mode);
       tx.oncomplete = function(){ resolve(true); };
       tx.onerror = function(){ reject(tx.error); };
     });
@@ -4315,28 +4677,6 @@ function readWallFile(file){
   }
 })();
 
-/* ════════ 打赏 ════════ */
-var TIP_ADDRESS = '';
-function tipSync(){
-  var has = /^0x[0-9a-fA-F]{40}$/.test(TIP_ADDRESS || '');
-  var ex = document.getElementById('tipExplorer');
-  if (ex) {
-    ex.href = has ? 'https://www.oklink.com/xlayer/address/' + TIP_ADDRESS : '#';
-    ex.style.display = has ? '' : 'none';
-  }
-  var copy = document.getElementById('tipCopy');
-  if (copy) copy.disabled = !has;
-  var note = document.getElementById('tipNote');
-  if (note) note.textContent = has
-    ? T('打赏地址固定；复制后到钱包里转账即可。','Fixed tip address. Copy it and send from your wallet.')
-    : T('打赏地址未配置，请在部署时配置。','Tip address is not configured for this deployment.');
-}
-function openTip(){
-  var m = document.getElementById('tipMask'); if (!m) return;
-  var msg = document.getElementById('tipMsg'); if (msg){ msg.textContent=''; msg.className='tip-msg'; }
-  m.classList.add('on'); tipSync();
-}
-function closeTip(){ var m = document.getElementById('tipMask'); if (m) m.classList.remove('on'); }
 
 /* ════════ Shell 事件 ════════ */
 (function(){
@@ -4412,7 +4752,8 @@ function closeTip(){ var m = document.getElementById('tipMask'); if (m) m.classL
       }
       var items = group.map(function(el){ return { el:el, name:el.getAttribute('data-open'), left:parseFloat(el.style.left) || 0, top:parseFloat(el.style.top) || 0 }; });
       dragState = {
-        el: b, name: b.getAttribute('data-open'), els:items,
+        el: b, name: b.getAttribute('data-open'),
+        folderId: b.getAttribute('data-folder') || '', els:items,
         sx: e.clientX, sy: e.clientY,
         left: parseFloat(b.style.left) || 0,
         top: parseFloat(b.style.top) || 0,
@@ -4453,18 +4794,37 @@ function closeTip(){ var m = document.getElementById('tipMask'); if (m) m.classL
     document.addEventListener('pointerup', function(){
       if (!dragState) return;
       if (dragState.moved){
-        if (dragState.swapEl && dragState.swapName && dragState.els.length === 1) {
+        // Both sides must be real apps. A folder has data-folder, not
+        // data-open, so swapping it with an app used to write deskPos["null"]
+        // and move the app to the folder's old position.
+        if (dragState.swapEl && dragState.name && dragState.swapName && dragState.els.length === 1) {
           var targetPos = { x: parseFloat(dragState.swapEl.style.left) || 0, y: parseFloat(dragState.swapEl.style.top) || 0 };
           deskPos[dragState.name] = targetPos;
+          deskPosTs[dragState.name] = Date.now();
           deskPos[dragState.swapName] = { x: dragState.left, y: dragState.top };
+          deskPosTs[dragState.swapName] = Date.now();
           if (dragState.swapEl) dragState.swapEl.classList.remove('drop-target');
           saveProfile();
           renderDeskIcons();
         } else {
+          var movedPos = false;
           dragState.els.forEach(function(it){
-            if (it.name) deskPos[it.name] = { x: parseFloat(it.el.style.left) || 0, y: parseFloat(it.el.style.top) || 0 };
+            if (it.name) {
+              deskPos[it.name] = { x: parseFloat(it.el.style.left) || 0, y: parseFloat(it.el.style.top) || 0 };
+              deskPosTs[it.name] = Date.now();
+              movedPos = true;
+            }
           });
-          saveProfile();
+          if (dragState.folderId) {
+            var draggedFolder = folderById(dragState.folderId);
+            if (draggedFolder) {
+              draggedFolder.pos = { x: parseFloat(dragState.el.style.left) || 0, y: parseFloat(dragState.el.style.top) || 0 };
+              updateFolderStamp(draggedFolder);
+              saveFolders();
+              movedPos = true;
+            }
+          }
+          if (movedPos) saveProfile();
         }
         suppressOpen = Date.now() + 350;
         suppressSelectClick = Date.now() + 350;
@@ -4535,10 +4895,28 @@ function closeTip(){ var m = document.getElementById('tipMask'); if (m) m.classL
     var rb = ctx.querySelector('[data-ctx="restore"]');
     if (hb) hb.style.display = hidden[name] ? 'none' : '';
     if (rb) rb.style.display = hidden[name] ? '' : 'none';
-    var w = 150, h = 150;
-    ctx.style.left = Math.min(Math.max(6, x), innerWidth - w) + 'px';
-    ctx.style.top = Math.min(Math.max(6, y), innerHeight - h) + 'px';
+    var pinBtn = ctx.querySelector('[data-ctx="pin"]');
+    if (pinBtn) {
+      var pinMode = addToDesktopMode();
+      var pinUrl = app.url ? safeHttpUrl(app.url) : gwUrl(app);
+      var pinHttps = !!pinUrl && /^https:\/\//i.test(pinUrl);
+      pinBtn.style.display = (pinMode === 'unsupported' || !pinHttps) ? 'none' : '';
+      pinBtn.textContent = pinMode === 'android'
+        ? T('固定到手机桌面','PIN TO HOME')
+        : T('添加到桌面','ADD TO DESKTOP');
+    }
+    ctx.style.maxHeight = '';
+    ctx.style.overflowY = '';
     ctx.classList.add('on');
+    var w = ctx.offsetWidth || 150, h = ctx.offsetHeight || 180;
+    var maxH = innerHeight - 12;
+    if (h > maxH) {
+      ctx.style.maxHeight = maxH + 'px';
+      ctx.style.overflowY = 'auto';
+      h = maxH;
+    }
+    ctx.style.left = Math.min(Math.max(6, x), Math.max(6, innerWidth - w - 6)) + 'px';
+    ctx.style.top = Math.min(Math.max(6, y), Math.max(6, innerHeight - h - 6)) + 'px';
     ctxShownAt = Date.now();
   }
   if (ctx){
@@ -4549,18 +4927,26 @@ function closeTip(){ var m = document.getElementById('tipMask'); if (m) m.classL
       var app = apps.filter(function(a){ return a.name === name; })[0];
       closeCtx();
       if (!app) return;
+      if (act === 'pin'){ addToDesktop(app); return; }
       if (act === 'open') openByName(name);
       if (act === 'rename') openRename(app);
-      if (act === 'hide'){ hidden[name] = 1; saveHidden(); render(); }
-      if (act === 'restore'){ delete hidden[name]; saveHidden(); render(); }
+      if (act === 'hide'){ hidden[name] = 1; hiddenTs[name] = Date.now(); saveHidden(); render(); }
+      if (act === 'restore'){ delete hidden[name]; hiddenTs[name] = -Date.now(); saveHidden(); render(); }
       if (act === 'delete'){
         showDialog(T('删除站点','DELETE SITE'), T('永久删除「' + titleOf(app) + '」？\n\n本操作只作用于本地 profile；之后可以重新添加。','Permanently delete "' + titleOf(app) + '"?\n\nThis affects only the local profile; you can add it again later.'), {
           ok: T('删除','DELETE'),
           onOk: function(){
-            removed[name] = 1;
+            removed[name] = Date.now();
+            installedTs[name] = -Date.now(); hiddenTs[name] = -Date.now();
+            aliasesTs[name] = -Date.now(); deskPosTs[name] = -Date.now();
             delete installed[name]; delete hidden[name]; delete aliases[name]; delete deskPos[name];
-            folders.forEach(function(f){ if (f.apps) f.apps = f.apps.filter(function(n){ return n !== name; }); });
-            saveFolders(); saveProfile(); render();
+            folders.forEach(function(f){
+              if (f.apps && f.apps.indexOf(name) !== -1) {
+                f.apps = f.apps.filter(function(n){ return n !== name; });
+                updateFolderStamp(f);
+              }
+            });
+            saveFolders(); render();
           }
         });
       }
@@ -4800,20 +5186,6 @@ function closeTip(){ var m = document.getElementById('tipMask'); if (m) m.classL
   ['langBtn','deskLang','mLang'].forEach(function(id){
     var b = document.getElementById(id); if (b) b.onclick = langClick;
   });
-  var tipBtn = document.getElementById('tipBtn'); if (tipBtn) tipBtn.onclick = openTip;
-  var deskTip = document.getElementById('deskTip'); if (deskTip) deskTip.onclick = openTip;
-  var mTip = document.getElementById('mTip'); if (mTip) mTip.onclick = openTip;
-  var tipMask = document.getElementById('tipMask');
-  var tipClose = document.getElementById('tipClose'); if (tipClose) tipClose.onclick = closeTip;
-  var tipCancel = document.getElementById('tipCancel'); if (tipCancel) tipCancel.onclick = closeTip;
-  if (tipMask) tipMask.addEventListener('click', function(e){ if (e.target === tipMask) closeTip(); });
-  var tipCopy = document.getElementById('tipCopy');
-  if (tipCopy) tipCopy.onclick = function(){
-    if (!/^0x[0-9a-fA-F]{40}$/.test(TIP_ADDRESS || '')) return;
-    try { navigator.clipboard && navigator.clipboard.writeText(TIP_ADDRESS); } catch(e){}
-    var old = tipCopy.textContent; tipCopy.textContent = T('已复制','COPIED');
-    setTimeout(function(){ tipCopy.textContent = old; }, 1000);
-  };
   function themeClick(){ var b = document.getElementById('themeBtn'); if (b) b.click(); }
   var dt = document.getElementById('deskTheme'); if (dt) dt.onclick = themeClick;
   var mt = document.getElementById('mTheme'); if (mt) mt.onclick = themeClick;
@@ -4851,7 +5223,7 @@ function closeTip(){ var m = document.getElementById('tipMask'); if (m) m.classL
     }
   });
   document.addEventListener('keydown', function(e){
-    if (e.key === 'Escape'){ closeStart(); closeDrawer(); closeTip(); }
+    if (e.key === 'Escape'){ closeStart(); closeDrawer(); }
   });
 })();
 
@@ -4860,7 +5232,7 @@ async function hydrateWall(mode, raw){
   if (raw && raw.indexOf('data:image') === 0){
     applyWallpaperTo(mode, raw, false);
     try {
-      await wallPut(mode, raw);
+      await wallPut(mode, raw, 'guest');
       try { localStorage.removeItem(key); localStorage.setItem(key, 'custom'); } catch(e) {}
     } catch(e) {}
     return;

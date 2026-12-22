@@ -15,6 +15,7 @@
   var token = '';
   try { localStorage.removeItem(TOKEN_KEY); } catch(e) {}
   var lastMembership = null;
+  var lastMembershipUnknown = false;
   var busy = false;
   var cloudRevision = 0;
   var cloudAddress = '';
@@ -70,24 +71,28 @@
     // A late callback after a timeout must not change the live wallet.
     if (!w) return;
     delete nativeWaiters[id];
-    if (address) {
-      window.__dewebLiveWalletAddress = String(address).toLowerCase();
-      window.__dewebWalletDisconnected = false;
-    }
     if (error) w.reject(new Error(error));
     else w.resolve({ address: address || '', signature: signature || '' });
   };
+  function cancelNativeCalls(){
+    Object.keys(nativeWaiters).forEach(function(id){
+      var waiter = nativeWaiters[id];
+      delete nativeWaiters[id];
+      waiter.reject(new Error(L('钱包会话已结束','Wallet session ended')));
+    });
+  }
   function nativeAvailable(){ return !!(window.dewebCloudAuth && typeof window.dewebCloudAuth.connect === 'function'); }
   function nativeCall(kind, message, timeoutMs){
     return new Promise(function(resolve, reject){
       if (!nativeAvailable()) { reject(new Error('Android wallet bridge unavailable')); return; }
       var id = 'cloud-' + kind + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
-      var timer = setTimeout(function(){
+      var timeout = Number(timeoutMs) || (window.chrome && window.chrome.webview ? 0 : 300000);
+      var timer = timeout > 0 ? setTimeout(function(){
         if (nativeWaiters[id]) {
           delete nativeWaiters[id];
           reject(new Error('钱包响应超时'));
         }
-      }, Number(timeoutMs) > 0 ? Number(timeoutMs) : 300000);
+      }, timeout) : null;
       nativeWaiters[id] = {
         resolve: function(v){ clearTimeout(timer); resolve(v); },
         reject: function(e){ clearTimeout(timer); reject(e); }
@@ -99,19 +104,21 @@
       } catch(e) { clearTimeout(timer); delete nativeWaiters[id]; reject(e); }
     });
   }
-  async function jpost(p, body){
-    var r = await fetch(apiUrl(p), { method:'POST', credentials:'include', headers:(function(){ var h={'Content-Type':'application/json'}; if (token && token !== 'cookie') h.Authorization='Bearer '+token; return h; })(), body:JSON.stringify(body) });
+  async function jpost(p, body, signal){
+    var epoch = profileEpoch;
+    var r = await fetch(apiUrl(p), { method:'POST', credentials:'include', signal:signal, headers:(function(){ var h={'Content-Type':'application/json'}; if (token && token !== 'cookie') h.Authorization='Bearer '+token; return h; })(), body:JSON.stringify(body) });
     var t = await r.text(); var j = null;
     try { j = t ? JSON.parse(t) : null; } catch(e) { j = t; }
-    if (r.status === 401 && token === 'cookie') { expireCloudSession(); }
+    if (r.status === 401 && token === 'cookie' && epoch === profileEpoch) { expireCloudSession(); }
     if (!r.ok) throw new Error((j && (j.error || j.message)) || ('HTTP ' + r.status));
     return j;
   }
   async function jget(p){
+    var epoch = profileEpoch;
     var r = await fetch(apiUrl(p), { credentials:'include', headers:(token && token !== 'cookie' ? {'Authorization':'Bearer ' + token} : {}) });
     var t = await r.text(); var j = null;
     try { j = t ? JSON.parse(t) : null; } catch(e) { j = t; }
-    if (r.status === 401 && token === 'cookie') { expireCloudSession(); }
+    if (r.status === 401 && token === 'cookie' && epoch === profileEpoch) { expireCloudSession(); }
     if (!r.ok) throw new Error((j && (j.error || j.message)) || ('HTTP ' + r.status));
     return j;
   }
@@ -121,46 +128,63 @@
   var profileSalt = '';
   var profileIterations = 210000;
   var profileUnlocked = false;
+  // A derived key is only safe to use for cloud writes after the existing
+  // remote profile has been successfully decrypted with it. Wrong-password
+  // attempts must not reach schedulePush/upload before this is true.
+  var profileKeyVerified = false;
   var fileSecretKey = null;
   var fileMasterSecret = null;
   var fileMasterKeyB64 = '';
   var pendingWalls = {};
   var wallSeq = {desktop:0, mobile:0};
   var profileEpoch = 0;
+  var profileAbort = new AbortController();
+  var authAttempt = null;
+  var activeVerify = null;
+  function invalidateProfileSession(){
+    profileEpoch++;
+    profileAbort.abort();
+    profileAbort = new AbortController();
+    if (authAttempt) {
+      authAttempt.abort();
+      authAttempt = null;
+      busy = false;
+    }
+    cancelNativeCalls();
+  }
   var signingOut = false;
   var WALL_DIRTY_PREFIX = 'deweb.cloud.wall.dirty.';
   var activePush = null;
   var syncing = false;
   var syncQueued = false;
   function wallDirtyOwner(){
-    try { return String(liveAccount() || cloudAddress || 'guest'); } catch(e) { return 'guest'; }
+    return liveAccount() || 'guest';
   }
   function wallDirtyKey(mode, owner){
     return WALL_DIRTY_PREFIX + String(owner || wallDirtyOwner()) + '.' + mode;
   }
-  // A cheap fingerprint of the local image. The wallpaper IDB is device-wide,
-  // so the dirty flag alone is not enough: B may have replaced the image while
-  // A's dirty marker is still set. Only push when the bytes still match.
-  function wallFingerprint(data){
-    var s = String(data || '');
-    return s.length + ':' + s.slice(0, 96) + ':' + s.slice(-96);
+  // The wallpaper IDB is device-wide. A dirty marker only authorizes the
+  // exact image originally selected by this wallet.
+  async function wallFingerprint(data){
+    var digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data));
+    return Array.from(new Uint8Array(digest), function(b){ return b.toString(16).padStart(2, '0'); }).join('');
   }
   function wallDirty(mode){
     try {
       var v = localStorage.getItem(wallDirtyKey(mode));
-      return !!v && v.indexOf('1') === 0;
+      return !!v && /^2\|[0-9a-f]{64}$/.test(v);
     } catch(e) { return false; }
   }
-  function wallDirtyMatches(mode, data){
+  async function wallDirtyMatches(mode, data, owner){
     try {
-      var v = localStorage.getItem(wallDirtyKey(mode));
-      return !!v && v.indexOf('1|') === 0 && v.slice(2) === wallFingerprint(data);
+      var v = localStorage.getItem(wallDirtyKey(mode, owner));
+      return !!v && /^2\|[0-9a-f]{64}$/.test(v) && v.slice(2) === await wallFingerprint(data);
     } catch(e) { return false; }
   }
-  function setWallDirty(mode, dirty, owner, data){
+  function setWallDirty(mode, dirty, owner, fingerprint){
     try {
       var k = wallDirtyKey(mode, owner);
-      if (dirty) localStorage.setItem(k, '1|' + wallFingerprint(data));
+      if (dirty) localStorage.setItem(k, '2|' + fingerprint);
       else localStorage.removeItem(k);
     } catch(e) {}
   }
@@ -224,6 +248,7 @@
   async function deriveFileSecret(){
     if (!profileKey) throw new Error('云同步密码未解锁');
     if (fileSecretKey) return fileSecretKey;
+    var keyAtStart = profileKey, epoch = profileEpoch;
     var raw = await crypto.subtle.exportKey('raw', profileKey);
     var base = await crypto.subtle.importKey('raw', raw, {name:'HKDF'}, false, ['deriveBits']);
     var bits = await crypto.subtle.deriveBits({
@@ -231,6 +256,7 @@
       salt:utf8Encode('deweb-taperelay-file-salt-v1'),
       info:utf8Encode('deweb-taperelay-x25519-v1')
     }, base, 256);
+    if (epoch !== profileEpoch || keyAtStart !== profileKey) throw new Error('云同步密钥已更改');
     fileSecretKey = new Uint8Array(bits);
     return fileSecretKey;
   }
@@ -245,28 +271,74 @@
     }
     return fileMasterSecret;
   }
+  function syncAccountId(){
+    try { return String(liveAccount() || '').toLowerCase(); } catch(e) { return ''; }
+  }
+  function syncContext(){
+    return { epoch: profileEpoch, owner: cloudAddress, addr: syncAccountId() };
+  }
+  function sameSyncContext(ctx){
+    // Compare the live wallet even when the captured address was empty: a
+    // wallet connecting during an async password/KDF step must invalidate it.
+    return !!ctx && ctx.epoch === profileEpoch && ctx.owner === cloudAddress
+      && ctx.addr === syncAccountId();
+  }
   async function unlockRemoteProfile(remote){
-    if (!remote || !remote.tape || profileKey) return true;
+    if (!remote || !remote.tape) return true;
+    if (profileKey && profileKeyVerified) return true;
     if (!remote.kdf || !remote.kdf.salt) throw new Error(L('云端数据缺少 KDF 信息，无法解锁。请重置云同步。','Cloud data has no KDF information and cannot be unlocked. Reset cloud sync.'));
+    var ctx = syncContext();
     var pwd = await askPassword('unlock');
     if (!pwd) return false;
-    profileIterations = kdfIterations(remote.kdf.iterations);
-    var key = await deriveProfileKey(pwd, remote.kdf.salt, profileIterations);
-    profileKey = key;
-    profileSalt = String(remote.kdf.salt);
-    fileSecretKey = null;
-    await deriveFileSecret();
+    // The password box is async; the wallet/session may have changed while
+    // it was open. Never write a key derived for A into B's session.
+    if (!sameSyncContext(ctx)) throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
+    var iterations = kdfIterations(remote.kdf.iterations);
+    var salt = String(remote.kdf.salt);
+    var key = await deriveProfileKey(pwd, salt, iterations);
+    if (!sameSyncContext(ctx)) throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
+    await installProfileKey(key, salt, iterations, ctx);
     try {
       var check = await hydrateRemote(remote);
+      if (!sameSyncContext(ctx)) throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
       if (!check || !check.data) throw new Error('empty profile');
-      if ((check.data.enc === 1 || check.data.enc === 2)) await decryptProfile(check.data, key);
+      if (check.data.enc !== 1 && check.data.enc !== 2) throw new Error('unsupported profile format');
+      await decryptProfile(check.data, key);
+      // decryptProfile is another async boundary: the wallet/session may
+      // change while it runs, and this key must never survive into the new
+      // account's session.
+      if (!sameSyncContext(ctx)) throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
+      profileKeyVerified = true;
     } catch (e) {
       profileKey = null; profileSalt = ''; profileIterations = 210000; fileSecretKey = null;
+      profileKeyVerified = false;
       try { sessionStorage.removeItem(PROFILE_SESSION_KEY); sessionStorage.removeItem(PROFILE_SESSION_SALT); } catch (_) {}
+      if (!sameSyncContext(ctx))
+        throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
       throw new Error(L('云同步密码错误，或云端数据读取失败。请重试。','Cloud password incorrect, or cloud data could not be read. Retry.'));
     }
     await rememberProfileKey();
     return true;
+  }
+  // Install a freshly derived key only while the wallet/session it was
+  // derived for is still current. Any failure clears both the in-memory key
+  // and its derived file secret; no half-installed key may survive.
+  async function installProfileKey(key, salt, iterations, ctx){
+    profileIterations = iterations;
+    profileKey = key;
+    profileSalt = salt;
+    profileKeyVerified = false;
+    fileSecretKey = null;
+    try {
+      await deriveFileSecret();
+    } catch (e) {
+      profileKey = null; profileSalt = ''; profileIterations = 210000; fileSecretKey = null;
+      throw e;
+    }
+    if (!sameSyncContext(ctx)) {
+      profileKey = null; profileSalt = ''; profileIterations = 210000; fileSecretKey = null;
+      throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
+    }
   }
   function wallAadV2(mode){ return WALL_AAD + ':v2:' + (mode === 'mobile' ? 'mobile' : 'desktop'); }
   async function encryptWall(blob, mode){
@@ -341,42 +413,73 @@
     });
   }
   async function ensureProfileKey(remoteData){
-    if (profileKey) return true;
+    if (profileKey && profileKeyVerified) return true;
+    var ctx = syncContext();
     if (remoteData && (remoteData.enc === 1 || remoteData.enc === 2)) {
       var pwd = await askPassword('unlock');
       if (!pwd) return false;
-      profileIterations = kdfIterations(remoteData.iterations);
-      var key = await deriveProfileKey(pwd, remoteData.salt, profileIterations);
+      if (!sameSyncContext(ctx)) throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
+      var iterations = kdfIterations(remoteData.iterations);
+      var salt = String(remoteData.salt || '');
+      var key = await deriveProfileKey(pwd, salt, iterations);
+      if (!sameSyncContext(ctx)) throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
       await decryptProfile(remoteData, key);
-      profileKey = key; profileSalt = String(remoteData.salt || '');
+      if (!sameSyncContext(ctx)) throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
+      await installProfileKey(key, salt, iterations, ctx);
+      profileKeyVerified = true;
       await rememberProfileKey();
-      await deriveFileSecret();
       return true;
     }
     var pwd2 = await askPassword('set');
     if (!pwd2) return false;
-    profileIterations = 210000;
-    profileSalt = toB64(crypto.getRandomValues(new Uint8Array(16)));
-    profileKey = await deriveProfileKey(pwd2, profileSalt, profileIterations);
+    if (!sameSyncContext(ctx)) throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
+    var newSalt = toB64(crypto.getRandomValues(new Uint8Array(16)));
+    var newKey = await deriveProfileKey(pwd2, newSalt, 210000);
+    if (!sameSyncContext(ctx)) throw new Error(L('云账号已切换，请重新操作','Cloud account changed; retry'));
+    await installProfileKey(newKey, newSalt, 210000, ctx);
+    profileKeyVerified = true;
     await rememberProfileKey();
-    await deriveFileSecret();
     return true;
   }
   async function decodeRemoteProfile(data){
     if (!data) return null;
-    if (data.enc !== 1 && data.enc !== 2) return data;
+    if (data.enc !== 1 && data.enc !== 2) {
+      // Only AEAD-encrypted remote profiles are a supported trust boundary;
+      // a plaintext profile from the server/relay must never be merged.
+      var err = new Error('unsupported profile format');
+      err.code = 'UNSUPPORTED_PROFILE';
+      throw err;
+    }
     return await decryptProfile(data);
   }
   async function hydrateRemote(remote){
     if (remote && remote.tape && remote.tape.manifest && window.DeWEBTapeDirect && token) {
+      var ctx = syncContext();
+      var tokenAtStart = token;
       var lastErr = null;
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
+          // Re-check before every attempt: a retry must not send the old
+          // account's manifest with a newly logged-in session token.
+          if (!sameSyncContext(ctx) || tokenAtStart !== token)
+            throw new Error(L('云账号已切换，已取消旧读取','Cloud account changed; stale read discarded'));
           var fsk = profileKey ? await deriveFileSecret() : null;
-          remote.data = await window.DeWEBTapeDirect.readProfile(remote.tape.manifest, token, fsk);
+          if (!sameSyncContext(ctx) || tokenAtStart !== token)
+            throw new Error(L('云账号已切换，已取消旧读取','Cloud account changed; stale read discarded'));
+          var data = await window.DeWEBTapeDirect.readProfile(remote.tape.manifest, token, fsk);
+          if (!sameSyncContext(ctx) || tokenAtStart !== token)
+            throw new Error(L('云账号已切换，已取消旧读取','Cloud account changed; stale read discarded'));
+          remote.data = data;
           return remote;
         } catch(e) {
-          if (isTape401(e)) { expireCloudSession(); throw new Error('云同步登录已过期，请重新登录'); }
+          // An account/session switch invalidates this read outright; never
+          // retry it and never let it expire the new session.
+          if (!sameSyncContext(ctx) || tokenAtStart !== token)
+            throw new Error(L('云账号已切换，已取消旧读取','Cloud account changed; stale read discarded'));
+          if (isTape401(e)) {
+            expireCloudSession();
+            throw new Error('云同步登录已过期，请重新登录');
+          }
           lastErr = e;
           if (attempt === 0) await new Promise(function(r){ setTimeout(r, 500); });
         }
@@ -425,8 +528,12 @@
       } catch(e) { return null; }
       finally { clearTimeout(timer); }
     }));
-    if (results.some(function(x){ return x === true; })) return true;
-    if (results.some(function(x){ return x === false; })) return false;
+    // Match Android's 2-of-3 rule: one malicious RPC must not grant Pro, and
+    // a negative result is only trusted when every endpoint answered.
+    var yes = 0, no = 0, err = 0;
+    results.forEach(function(x){ if (x === true) yes++; else if (x === false) no++; else err++; });
+    if (yes >= 2) return true;
+    if (no >= 2 && err === 0) return false;
     return null;
   }
   async function fetchMembership(addr){
@@ -448,8 +555,9 @@
     signingOut = true;
     try {
       try { localStorage.setItem(EXPLICIT_LOGOUT_KEY, '1'); } catch(e) {}
-      profileEpoch++;
-      var hadSession = !!token;
+      var verifying = activeVerify;
+      var hadSession = !!token || !!verifying;
+      invalidateProfileSession();
       token = ''; cloudAddress = ''; cloudRevision = 0; window.__dewebCloudAddress = ''; lastMembership = null;
       // Drop the live wallet pointer even if the provider/wallet never answers.
       window.__dewebLiveWalletAddress = '';
@@ -473,6 +581,7 @@
         }
       }
       if (hadSession) {
+        if (verifying) await verifying.catch(function(){});
         // Best-effort server logout, bounded so signingOut never stays stuck.
         try {
           await Promise.race([
@@ -520,7 +629,8 @@
       if (account()) { refresh(); return; }
       if (nativeAvailable()) {
         busy = true; status(L('正在打开钱包…','Opening wallet…'));
-        nativeCall('connect', '').then(function(r){ window.__dewebLiveWalletAddress = String(r.address || '').toLowerCase(); window.__dewebWalletDisconnected = false; if (cloudAddress && window.__dewebLiveWalletAddress && window.__dewebLiveWalletAddress !== cloudAddress) signOutCloud(); busy = false; status(L('钱包已连接','Wallet connected')); refresh(); }).catch(function(e){ busy = false; status(L('连接失败：','Connect failed: ') + (e && e.message ? e.message : e), true); });
+        var epoch = profileEpoch;
+        nativeCall('connect', '').then(function(r){ if (epoch !== profileEpoch) { busy = false; refresh(); return; } window.__dewebLiveWalletAddress = String(r.address || '').toLowerCase(); window.__dewebWalletDisconnected = false; if (cloudAddress && window.__dewebLiveWalletAddress && window.__dewebLiveWalletAddress !== cloudAddress) signOutCloud(); busy = false; status(L('钱包已连接','Wallet connected')); refresh(); }).catch(function(e){ busy = false; status(L('连接失败：','Connect failed: ') + (e && e.message ? e.message : e), true); });
         return;
       }
       if (typeof connectWallet === 'function') connectWallet(); else status(L('当前环境没有钱包','Wallet unavailable'), true);
@@ -563,10 +673,11 @@
       ? L('会员云同步会把已添加的站点、文件夹、桌面位置和壁纸保存到云端。站点、布局和壁纸均使用云同步密码端到端加密，服务端只保存密文。不包含私钥/助记词。','Member cloud sync saves sites, folders, positions and wallpapers to the cloud. Sites, layouts and wallpapers are end-to-end encrypted with your cloud password; the server stores ciphertext only. Back up this password yourself: losing it means the cloud data cannot be recovered. Private keys/seed phrases are never included.')
       : L('云同步服务尚未配置；当前仅显示本地钱包和会员状态。','Cloud sync is not configured yet; showing local wallet and membership status only.');
     refreshButtons();
-    if (!a) { document.getElementById('cmExpiry').textContent = L('未连接','—'); refreshPro(); return; }
+    if (!a) { lastMembershipUnknown = false; document.getElementById('cmExpiry').textContent = L('未连接','—'); refreshPro(); return; }
     document.getElementById('cmExpiry').textContent = L('查询中…','Checking…');
     var exp = await fetchMembership(a);
     lastMembership = exp;
+    lastMembershipUnknown = (exp === null);
     if (exp === null) document.getElementById('cmExpiry').textContent = L('RPC 不可用','RPC unavailable');
     else if (!exp || !exp.active) document.getElementById('cmExpiry').textContent = L('未开通','Not active');
     else document.getElementById('cmExpiry').textContent = (exp && exp.source === 'circuit') ? L('电路会员','Circuit Pro') : ((exp && exp.alpha) ? L('Alpha 测试期免费 Pro · 至 2026-12-31','Alpha free Pro · until 2026-12-31') : L('Pro 已激活','Pro active'));
@@ -574,7 +685,8 @@
     refreshPro();
   }
   async function restoreSession(){
-    if (!cloudHostSupported()) return;
+    if (!cloudHostSupported() || signingOut) return;
+    var epoch = profileEpoch;
     // An explicit sign-out must not be undone by a still-valid server cookie
     // when the best-effort logout failed.
     try { if (localStorage.getItem(EXPLICIT_LOGOUT_KEY) === '1') return; } catch(e) {}
@@ -582,7 +694,8 @@
       var r = await fetch(apiUrl('/auth/session'), { credentials:'include', cache:'no-store' });
       if (!r.ok) return;
       var j = await r.json();
-      if (j && j.ok && j.address) {
+      // A late restore response must not overwrite a newer login/session.
+      if (epoch === profileEpoch && !authAttempt && !token && j && j.ok && j.address) {
         token = 'cookie';
         cloudAddress = String(j.address).toLowerCase();
         window.__dewebCloudAddress = cloudAddress;
@@ -592,43 +705,68 @@
   }
   async function authenticate(){
     if (!API) throw new Error(L('云同步服务尚未接入','Cloud service is not configured'));
+    if (signingOut || authAttempt) return false;
+    var attempt = new AbortController();
+    var epoch = profileEpoch;
+    authAttempt = attempt;
+    function current(){ return epoch === profileEpoch && !attempt.signal.aborted; }
     busy = true; status(L('请求登录挑战…','Requesting challenge…')); refreshButtons();
     try {
       var a = liveAccount();
       if (!a && nativeAvailable()) {
         status(L('正在打开钱包…','Opening wallet…'));
         try { a = (await nativeCall('connect', '')).address; } catch(e) {}
+        if (!current()) return false;
         if (a) { window.__dewebLiveWalletAddress = String(a).toLowerCase(); window.__dewebWalletDisconnected = false; }
       }
       if (!a && typeof connectWallet === 'function') {
         status(L('正在连接钱包…','Connecting wallet…'));
         try { await connectWallet(); } catch(e) {}
+        if (!current()) return false;
         try { closeWalletModal(); } catch(e) {}
         a = liveAccount();
       }
       if (!a) throw new Error(L('请先连接钱包','Connect wallet first'));
-      if (cloudAddress && String(cloudAddress).toLowerCase() !== String(a).toLowerCase()) { await signOutCloud(); }
-      if (nativeAvailable() && a) window.__dewebLiveWalletAddress = String(a).toLowerCase(); window.__dewebWalletDisconnected = false;
-      var nonce = await jpost('/auth/nonce', {address:a});
+      a = String(a).toLowerCase();
+      if (cloudAddress && cloudAddress !== a) {
+        throw new Error(L('请先退出原云端账号','Sign out of the previous cloud account first'));
+      }
+      if (nativeAvailable()) window.__dewebLiveWalletAddress = a;
+      window.__dewebWalletDisconnected = false;
+      var nonce = await jpost('/auth/nonce', {address:a}, attempt.signal);
+      if (!current() || liveAccount() !== a) return false;
       var msg = nonce.message || ('DeWEB Cloud Sync\nAddress: ' + a + '\nNonce: ' + (nonce.nonce || '') + '\nChain: BSC');
       var sig;
       if (nativeAvailable()) {
         status(L('请在钱包中签名…','Confirm signature in wallet…'));
         var signed = await nativeCall('sign', msg);
-        if (signed.address) { a = signed.address; window.__dewebLiveWalletAddress = String(a).toLowerCase(); window.__dewebWalletDisconnected = false; }
+        if (!current()) return false;
+        if (signed.address && String(signed.address).toLowerCase() !== a) {
+          throw new Error(L('签名钱包与登录账号不一致','Signing wallet differs from the login account'));
+        }
         sig = signed.signature;
       } else {
         var p = provider();
         if (!p || typeof p.request !== 'function') throw new Error(L('当前环境没有签名钱包','No signing wallet'));
         sig = await p.request({method:'personal_sign', params:[msg, a]});
       }
-      var v = await jpost('/auth/verify', {address:a, nonce:nonce.nonce, signature:sig});
+      if (!current() || liveAccount() !== a) return false;
+      // Logout waits for verification so its Set-Cookie cannot arrive last.
+      var verify = jpost('/auth/verify', {address:a, nonce:nonce.nonce, signature:sig}, AbortSignal.timeout(15000));
+      activeVerify = verify;
+      try { await verify; } finally { if (activeVerify === verify) activeVerify = null; }
+      if (!current() || liveAccount() !== a) return false;
       token = 'cookie';
       cloudAddress = a.toLowerCase();
       window.__dewebCloudAddress = cloudAddress;
       try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(EXPLICIT_LOGOUT_KEY); } catch(e) {}
       return true;
-    } finally { busy = false; refreshButtons(); }
+    } catch(e) {
+      if (!current()) return false;
+      throw e;
+    } finally {
+      if (authAttempt === attempt) { authAttempt = null; busy = false; refreshButtons(); }
+    }
   }
   async function signIn(){
     try {
@@ -637,6 +775,15 @@
       await syncNow();
     } catch(e) { status(L('登录失败：','Sign-in failed: ') + (e && e.message ? e.message : e), true); }
     refresh();
+  }
+  async function markResetWallpaper(mode, owner, epoch){
+    var seq = wallSeq[mode];
+    var image = await wallGet(mode, owner);
+    if (!image || !image.startsWith('data:image')) return;
+    var fingerprint = await wallFingerprint(image);
+    if (epoch === profileEpoch && owner === cloudAddress && sameAccount() && seq === wallSeq[mode]) {
+      setWallDirty(mode, true, owner, fingerprint);
+    }
   }
   async function resetCloud(){
     if (busy) return;
@@ -650,6 +797,8 @@
     if (!window.confirm(L('再次确认：旧云端站点、布局和壁纸将永久丢失。\n\n确定重置？','Confirm again: old cloud sites, layouts and wallpapers will be permanently lost. Reset?'))) return;
     try {
       busy = true; status(L('正在重置云端…','Resetting cloud…')); refreshButtons();
+      var owner = cloudAddress, epoch = profileEpoch;
+      function current(){ return epoch === profileEpoch && owner === cloudAddress && sameAccount(); }
       // Let an in-flight push settle before deleting pointers; then bump the
       // epoch so anything still running cannot write after the reset.
       try { if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; } } catch(e) {}
@@ -661,32 +810,39 @@
           ]);
         } catch(e) {}
       }
-      profileEpoch++;
+      if (!current()) return;
+      epoch = ++profileEpoch;
+      profileAbort.abort();
+      profileAbort = new AbortController();
+      pendingWalls = {};
       wallSeq.desktop++;
       wallSeq.mobile++;
-      await jpost('/cloud/reset', {});
+      await jpost('/cloud/reset', {}, profileAbort.signal);
+      if (!current()) return;
       profileKey = null; profileSalt = ''; profileIterations = 210000; profileUnlocked = false; fileSecretKey = null; cloudRevision = 0;
       try { sessionStorage.removeItem(PROFILE_SESSION_KEY); sessionStorage.removeItem(PROFILE_SESSION_SALT); } catch(e) {}
       busy = false; refresh();
       var pwd = await askPassword('set');
+      if (!current()) return;
       if (!pwd) { status(L('云端已重置，请重新设置密码','Cloud reset. Set a new password.')); return; }
       profileIterations = 210000;
       profileSalt = toB64(crypto.getRandomValues(new Uint8Array(16)));
-      profileKey = await deriveProfileKey(pwd, profileSalt, profileIterations);
+      var resetKey = await deriveProfileKey(pwd, profileSalt, profileIterations);
+      if (!current()) return;
+      profileKey = resetKey;
+      profileKeyVerified = true;
       await rememberProfileKey();
       await deriveFileSecret();
-      // Cloud walls were deleted; keep local wallpapers by marking them dirty
-      // so the following sync uploads them instead of pulling empty cloud.
-      for (var m of ['desktop','mobile']) {
-        try {
-          var lw = typeof wallGet === 'function' ? await wallGet(m) : null;
-          if (lw && String(lw).indexOf('data:image') === 0) setWallDirty(m, true, undefined, lw);
-        } catch(e) {}
+      for (var mode of ['desktop','mobile']) {
+        if (!current()) return;
+        await markResetWallpaper(mode, owner, epoch);
       }
+      if (!current()) return;
       status(L('已重置，正在上传本机数据…','Reset. Uploading local data…'));
       await syncNow();
-    } catch(e) { status(L('重置失败：','Reset failed: ') + (e && e.message ? e.message : e), true); }
-    busy = false; refresh();
+    } catch(e) {
+      if (current()) status(L('重置失败：','Reset failed: ') + (e && e.message ? e.message : e), true);
+    } finally { busy = false; refresh(); }
   }
   function localData(){
     try {
@@ -696,7 +852,14 @@
         aliases: (typeof aliases !== 'undefined' ? aliases : {}) || {},
         hidden: (typeof hidden !== 'undefined' ? hidden : {}) || {},
         deskPos: (typeof deskPos !== 'undefined' ? deskPos : {}) || {},
-        removed: (typeof removed !== 'undefined' ? removed : {}) || {},
+        removed: (typeof lwwMirror === 'function'
+          ? lwwMirror((typeof removed !== 'undefined' ? removed : {}) || {})
+          : ((typeof removed !== 'undefined' ? removed : {}) || {})),
+        installedTs: (typeof installedTs !== 'undefined' ? installedTs : {}) || {},
+        aliasesTs: (typeof aliasesTs !== 'undefined' ? aliasesTs : {}) || {},
+        hiddenTs: (typeof hiddenTs !== 'undefined' ? hiddenTs : {}) || {},
+        deskPosTs: (typeof deskPosTs !== 'undefined' ? deskPosTs : {}) || {},
+        foldersRemoved: (typeof foldersRemoved !== 'undefined' ? foldersRemoved : {}) || {},
         folders: (typeof folders !== 'undefined' ? folders : []) || [],
         order: (typeof apps !== 'undefined' && Array.isArray(apps)) ? apps.map(function(a){ return a && a.name; }).filter(Boolean) : [],
         fileMasterKey: fileMasterKeyB64 || ''
@@ -720,6 +883,77 @@
     });
     return out;
   }
+  function removedStampCM(v){
+    if (v === true) return 1;
+    if (typeof v === 'string' && v.trim() !== '') {
+      var parsed = Number(v);
+      if (isFinite(parsed) && parsed !== 0) v = parsed;
+      else return 0;
+    }
+    if (typeof v === 'number' && isFinite(v)) {
+      if (v === 0) return 0;
+      // Do not clamp an absurd future event to now: that let it beat a
+      // legitimate local restore. Drop the event instead.
+      var now = Date.now();
+      if (Math.abs(v) > now + 86400000) return 0;
+      return v;
+    }
+    return 0;
+  }
+  // removed[name]: >0 = deleted at that ms, <0 = restored/cancel marker.
+  // Merge keeps the later event per name so a stale tombstone cannot revive.
+  function mergeRemovedCM(remote, local){
+    var out = Object.create(null);
+    Object.keys(remote || {}).forEach(function(k){ out[cleanString(k, 200)] = removedStampCM(remote[k]); });
+    Object.keys(local || {}).forEach(function(k){
+      var key = cleanString(k, 200);
+      var next = removedStampCM(local[k]);
+      if (!Object.prototype.hasOwnProperty.call(out, key)) { out[key] = next; return; }
+      var cur = out[key], an = Math.abs(next), ac = Math.abs(cur);
+      if (an > ac || (an === ac && next >= 0)) out[key] = next;
+    });
+    return out;
+  }
+  function cleanTs(v){
+    var out = Object.create(null);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+    Object.keys(v).forEach(function(k){
+      var n = Number(v[k]);
+      if (isFinite(n) && n !== 0 && Math.abs(n) <= Date.now() + 86400000) out[cleanString(k, 200)] = n;
+    });
+    return out;
+  }
+  function lwwStampCM(v){
+    var n = Number(v);
+    if (!isFinite(n) || n === 0) return 0;
+    return Math.abs(n) > Date.now() + 86400000 ? 0 : n;
+  }
+  function mergeLwwFieldCM(aValues, bValues, aTs, bTs){
+    var values = Object.create(null), ts = Object.create(null), keys = Object.create(null);
+    [aValues, bValues, aTs, bTs].forEach(function(o){
+      if (o && typeof o === 'object') Object.keys(o).forEach(function(k){ keys[k] = 1; });
+    });
+    Object.keys(keys).forEach(function(k){
+      var a = lwwStampCM(aTs && aTs[k]);
+      var b = lwwStampCM(bTs && bTs[k]);
+      var av = aValues ? aValues[k] : undefined;
+      var bv = bValues ? bValues[k] : undefined;
+      if (!a && !b){
+        if (bv !== undefined) values[k] = bv;
+        else if (av !== undefined) values[k] = av;
+        return;
+      }
+      var aWins = Math.abs(a) > Math.abs(b) || (Math.abs(a) === Math.abs(b) && a >= b);
+      var t = aWins ? a : b;
+      var v = aWins ? av : bv;
+      if (t) ts[k] = t;
+      if (t > 0){
+        if (v === undefined) v = aWins ? bv : av;
+        if (v !== undefined) values[k] = v;
+      }
+    });
+    return { values: values, ts: ts };
+  }
   function mergeData(local, remote){
     remote = remote || {};
     var by = Object.create(null);
@@ -727,15 +961,52 @@
     (local.apps || []).forEach(function(a){ if (a && a.name) by[a.name] = a; });
     var out = Object.create(null);
     out.apps = Object.keys(by).map(function(k){ return by[k]; });
-    out.installed = safeKeys(Object.assign(Object.create(null), remote.installed || {}, local.installed || {}));
-    out.aliases = safeKeys(Object.assign(Object.create(null), remote.aliases || {}, local.aliases || {}));
-    out.hidden = safeKeys(Object.assign(Object.create(null), remote.hidden || {}, local.hidden || {}));
-    out.deskPos = cleanDeskPos(Object.assign(Object.create(null), remote.deskPos || {}, local.deskPos || {}));
-    out.removed = safeKeys(Object.assign(Object.create(null), remote.removed || {}, local.removed || {}));
-    var fs = Object.create(null);
-    (remote.folders || []).forEach(function(f){ if (f && f.id) fs[f.id] = f; });
-    (local.folders || []).forEach(function(f){ if (f && f.id) fs[f.id] = f; });
-    out.folders = Object.keys(fs).map(function(k){ return fs[k]; });
+    // Absorb the old-client ~lww mirror BEFORE computing values. Absorbing
+    // after the merge left a stale positive value paired with a newer
+    // negative timestamp until the next sync.
+    var remoteMaps = {
+      installedTs: cleanTs(remote.installedTs || {}),
+      aliasesTs: cleanTs(remote.aliasesTs || {}),
+      hiddenTs: cleanTs(remote.hiddenTs || {}),
+      deskPosTs: cleanTs(remote.deskPosTs || {}),
+      foldersRemoved: cleanTs(remote.foldersRemoved || {})
+    };
+    var localMaps = {
+      installedTs: cleanTs(local.installedTs || {}),
+      aliasesTs: cleanTs(local.aliasesTs || {}),
+      hiddenTs: cleanTs(local.hiddenTs || {}),
+      deskPosTs: cleanTs(local.deskPosTs || {}),
+      foldersRemoved: cleanTs(local.foldersRemoved || {})
+    };
+    if (typeof absorbLwwMirror === 'function') {
+      absorbLwwMirror(remote.removed, remoteMaps);
+      absorbLwwMirror(local.removed, localMaps);
+    }
+    var inst = mergeLwwFieldCM(remote.installed || {}, local.installed || {},
+                                remoteMaps.installedTs, localMaps.installedTs);
+    var alias = mergeLwwFieldCM(remote.aliases || {}, local.aliases || {},
+                                 remoteMaps.aliasesTs, localMaps.aliasesTs);
+    var hid = mergeLwwFieldCM(remote.hidden || {}, local.hidden || {},
+                               remoteMaps.hiddenTs, localMaps.hiddenTs);
+    var pos = mergeLwwFieldCM(remote.deskPos || {}, local.deskPos || {},
+                               remoteMaps.deskPosTs, localMaps.deskPosTs);
+    out.installed = safeKeys(inst.values);
+    out.aliases = safeKeys(alias.values);
+    out.hidden = safeKeys(hid.values);
+    out.deskPos = cleanDeskPos(pos.values);
+    out.installedTs = cleanTs(inst.ts);
+    out.aliasesTs = cleanTs(alias.ts);
+    out.hiddenTs = cleanTs(hid.ts);
+    out.deskPosTs = cleanTs(pos.ts);
+    out.removed = safeKeys(mergeRemovedCM(remote.removed || {}, local.removed || {}));
+    out.foldersRemoved = mergeFolderTombstones(remoteMaps.foldersRemoved, localMaps.foldersRemoved);
+    var lwwMaps = {
+      installedTs: out.installedTs, aliasesTs: out.aliasesTs,
+      hiddenTs: out.hiddenTs, deskPosTs: out.deskPosTs,
+      foldersRemoved: out.foldersRemoved
+    };
+    out.folders = mergeFolders(cleanFolders(local.folders), cleanFolders(remote.folders), out.foldersRemoved);
+    if (typeof lwwMirrorMaps === 'function') out.removed = lwwMirrorMaps(out.removed, lwwMaps);
     var ordSeen = Object.create(null), ord = [];
     [].concat(local.order || [], remote.order || [], (local.apps || []).map(function(a){ return a && a.name; }), (remote.apps || []).map(function(a){ return a && a.name; })).forEach(function(n){
       if (typeof n === 'string' && !ordSeen[n]) { ordSeen[n] = 1; ord.push(n); }
@@ -755,7 +1026,7 @@
   function cleanApps(list) {
     return (Array.isArray(list) ? list : []).filter(function(a){ return a && typeof a === 'object'; }).map(function(a){
       var o = Object.create(null);
-      o.name = cleanString(a.name, 160);
+      o.name = cleanString(a.name, 184);
       if (!o.name) return null;
       ['zh','en','cpuName','part','title'].forEach(function(k){
         if (a[k] != null) o[k] = cleanString(a[k], 200);
@@ -793,7 +1064,7 @@
     Object.keys(v).forEach(function(k){
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
       var x = v[k];
-      if (typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean') out[cleanString(k, 200)] = x;
+      if (typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean') out[cleanString(k, 240)] = x;
     });
     return out;
   }
@@ -802,7 +1073,13 @@
       var o = Object.create(null);
       o.id = cleanString(f.id, 120);
       o.name = cleanString(f.name, 120);
-      o.apps = Array.isArray(f.apps) ? f.apps.map(function(n){ return cleanString(n, 160); }) : [];
+      o.apps = Array.isArray(f.apps) ? f.apps.map(function(n){ return cleanString(n, 184); }) : [];
+      o.updatedAt = folderStamp(f.updatedAt);
+      var px = Number(f.pos?.x), py = Number(f.pos?.y);
+      if (isFinite(px) && isFinite(py)) {
+        o.pos = { x: Math.max(-100000, Math.min(100000, px)),
+                  y: Math.max(-100000, Math.min(100000, py)) };
+      }
       return o;
     });
   }
@@ -825,53 +1102,76 @@
       if (typeof hidden !== 'undefined') hidden = cleanMap(data.hidden);
       if (typeof deskPos !== 'undefined') deskPos = cleanDeskPos(data.deskPos);
       if (typeof removed !== 'undefined') removed = cleanMap(data.removed);
+      if (typeof installedTs !== 'undefined') installedTs = cleanTs(data.installedTs);
+      if (typeof aliasesTs !== 'undefined') aliasesTs = cleanTs(data.aliasesTs);
+      if (typeof hiddenTs !== 'undefined') hiddenTs = cleanTs(data.hiddenTs);
+      if (typeof deskPosTs !== 'undefined') deskPosTs = cleanTs(data.deskPosTs);
+      if (typeof foldersRemoved !== 'undefined') foldersRemoved = cleanTs(data.foldersRemoved);
+      if (typeof absorbLwwMirror === 'function' && typeof removed !== 'undefined') absorbLwwMirror(removed);
       if (typeof folders !== 'undefined') folders = cleanFolders(data.folders);
+      if (typeof enforceLwwDeletions === 'function') enforceLwwDeletions();
       if (data.fileMasterKey) {
         try { var fm = fromB64(String(data.fileMasterKey)); if (fm.length === 32) { fileMasterSecret = fm; fileMasterKeyB64 = String(data.fileMasterKey); } } catch(e) {}
       }
-      if (typeof saveProfile === 'function') saveProfile();
-      if (typeof saveFolders === 'function') saveFolders();
+      if (typeof saveFoldersRemoved === 'function') saveFoldersRemoved();
+      else if (typeof saveProfile === 'function') saveProfile();
       if (typeof render === 'function') render();
     } finally { applyingCloud = false; }
   }
   async function pushProfile(data, revision, attempt){
     if (!profileKey) throw new Error('请先设置云同步密码');
+    if (!profileKeyVerified) throw new Error('云同步密钥尚未验证，已拒绝写入');
     var epoch = profileEpoch;
     var owner = cloudAddress;
-    function stillCurrent(){ return epoch === profileEpoch && owner === cloudAddress; }
+    function checkOwner(){
+      if (epoch !== profileEpoch || owner !== cloudAddress || !sameAccount() ||
+          (typeof activeAddr !== 'undefined' && activeAddr !== owner)) {
+        throw new Error('云账号已切换，已取消旧同步');
+      }
+    }
+    checkOwner();
     ensureMasterKey();
     if (data && !data.fileMasterKey) data.fileMasterKey = fileMasterKeyB64;
     var encrypted = await encryptProfile(data);
-    if (!stillCurrent()) throw new Error('云账号已切换，已取消旧同步');
+    checkOwner();
     // 模板 A：profile 直传 TapeRelay，Worker 只签名和写指针。
     // 直传失败时才回退到旧的 Worker 代理路径。
     if (window.DeWEBTapeDirect && token) {
       try {
         var fsk2 = await deriveFileSecret();
+        checkOwner();
         var direct = await window.DeWEBTapeDirect.uploadProfile(encrypted, revision, token, fsk2, owner);
-        if (!stillCurrent()) throw new Error('云账号已切换，已取消旧同步');
+        checkOwner();
         cloudRevision = Number(direct && direct.revision || cloudRevision + 1);
         return direct;
       } catch (de) {
+        checkOwner();
         if (isTape401(de)) { expireCloudSession(); throw new Error('云同步登录已过期，请重新登录'); }
-        if (!stillCurrent()) throw new Error('云账号已切换，已取消旧同步');
         var code = de && de.payload && de.payload.code || '';
         if (code === 'FINISH_BUSY' || code === 'REGISTER_BUSY') {
           if ((attempt || 0) < 4) {
             status(L('云端同步排队中，稍后自动重试','Cloud sync busy; retrying'), false);
             await new Promise(function(r){ setTimeout(r, 1500 * ((attempt || 0) + 1)); });
+            checkOwner();
             return pushProfile(data, revision, (attempt || 0) + 1);
           }
           throw new Error('云同步繁忙，请稍后重试');
+        }
+        if (de && de.status === 409 && code === 'UNSUPPORTED_PROFILE') {
+          throw new Error('云端资料是旧版明文格式，无法安全同步；请重置云同步后重试');
         }
         if (de && de.status === 409 && code === 'REVISION_CONFLICT') {
           if ((attempt || 0) >= 3) throw new Error('云端版本冲突，请稍后重试');
           cloudRevision = Number(de.payload && de.payload.revision || 0);
           var r2 = await jget('/profile');
+          checkOwner();
           r2 = await hydrateRemote(r2);
+          checkOwner();
           var rp2 = await decodeRemoteProfile(r2 && r2.data);
+          checkOwner();
           var mm2 = mergeData(localData(), rp2);
           applyData(mm2);
+          checkOwner();
           return pushProfile(mm2, cloudRevision, (attempt || 0) + 1);
         }
         if (de && de.status === 409) throw new Error((de.payload && (de.payload.message || de.payload.error)) || '云端状态冲突');
@@ -881,11 +1181,14 @@
     throw new Error('TapeRelay 直传失败，Worker 文件代理已禁用');
   }
   function schedulePush(){
-    if (!token || !cloudAddress || applyingCloud || !sameAccount() || busy || !profileKey) return;
+    if (!token || !cloudAddress || applyingCloud || !sameAccount() || busy ||
+        !profileKey || !profileKeyVerified) return;
     clearTimeout(pushTimer);
+    var epoch = profileEpoch, owner = cloudAddress;
     pushTimer = setTimeout(function(){
       pushTimer = null;
-      if (!token || applyingCloud || !sameAccount()) return;
+      if (epoch !== profileEpoch || owner !== cloudAddress || !token ||
+          applyingCloud || !sameAccount() || (typeof activeAddr !== 'undefined' && activeAddr !== owner)) return;
       var p = pushProfile(localData(), cloudRevision);
       activePush = p;
       p.catch(function(e){ status(L('后台同步失败：','Background sync failed: ') + (e && e.message ? e.message : e), true); })
@@ -900,122 +1203,104 @@
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new Blob([bytes], {type:m[1]});
   }
-  async function uploadWall(mode, data, attempt, seq){
-    if (!data || String(data).indexOf('data:image') !== 0) {
-      // Wallpaper removed/invalid: allow cloud pull to restore the last one.
-      setWallDirty(mode, false);
-      return;
-    }
-    if (seq != null && seq !== wallSeq[mode]) return;
-    // Remember that the local wallpaper is newer than the cloud copy. Bind it
-    // to this wallet so account B never uploads account A's local image.
-    var wallOwner = wallDirtyOwner();
-    setWallDirty(mode, true, wallOwner, data);
-    if (!sameAccount()) { pendingWalls[mode] = data; return; }
-    if (!token || !sameAccount()) {
-      pendingWalls[mode] = data;
-      status(L('壁纸已本地保存；登录云同步后会自动上传','Wallpaper saved locally; it will upload after cloud sign-in'), false);
-      return;
-    }
-    if (!profileKey) {
-      pendingWalls[mode] = data;
-      status(L('壁纸已本地保存；解锁云同步后会自动上传','Wallpaper saved locally; it will upload after cloud unlock'), false);
-      return;
-    }
+  async function uploadWall(mode, change, attempt){
+    var owner = change.owner, data = change.data;
+    function latest(){ return pendingWalls[mode] === change && wallSeq[mode] === change.seq; }
+    if (!latest() || !token || !profileKey || !profileKeyVerified ||
+        owner !== cloudAddress || !sameAccount() || change.uploading) return;
+    var epoch = profileEpoch;
+    var signal = profileAbort.signal;
+    function current(){ return latest() && epoch === profileEpoch && owner === cloudAddress && sameAccount(); }
+    change.uploading = true;
     try {
       var blob = dataUrlBlob(data);
       if (!/^image\/(jpeg|png|webp)$/i.test(blob.type) || blob.size > 25 * 1024 * 1024) {
-        // Invalid/too-large local wallpaper cannot be synced; let cloud pull
-        // restore a valid one.
-        if (seq == null || seq === wallSeq[mode]) setWallDirty(mode, false, wallOwner);
+        if (current()) { delete pendingWalls[mode]; setWallDirty(mode, false, owner); }
         return;
       }
       var enc = await encryptWall(blob, mode);
-      if (window.DeWEBTapeDirect && token) {
-        try {
-          var fsk3 = await deriveFileSecret();
-          var master = ensureMasterKey();
-          var d = await window.DeWEBTapeDirect.uploadWallpaper(enc.ct, mode, {mime:blob.type, iv:enc.iv, aad:'v2'}, token, master);
-          if (d && d.quota) setQuota(d.quota);
-          if (seq == null || seq === wallSeq[mode]) {
-            delete pendingWalls[mode];
-            setWallDirty(mode, false, wallOwner);
-          }
-          return;
-        } catch(e) {
-          if (isTape401(e)) { expireCloudSession(); throw new Error('云同步登录已过期，请重新登录'); }
-          var busy = e && (e.status === 409 || (e.payload && (e.payload.code === 'FINISH_BUSY' || e.payload.code === 'REGISTER_BUSY' || e.payload.error === '同步进行中，请稍后重试')));
-          if (busy && (attempt || 0) < 4) {
-            if (seq == null || seq === wallSeq[mode]) pendingWalls[mode] = data;
-            status(L('云端同步排队中，稍后自动重试','Cloud sync busy; retrying'), false);
-            setTimeout(function(){ if ((seq == null || seq === wallSeq[mode]) && pendingWalls[mode] === data) uploadWall(mode, data, (attempt || 0) + 1, seq); }, 1500 * ((attempt || 0) + 1));
-            return;
-          }
-          if (seq == null || seq === wallSeq[mode]) pendingWalls[mode] = data;
-          throw new Error('TapeRelay 壁纸直传失败：' + (e && e.message ? e.message : e));
-        }
-      }
-      if (seq == null || seq === wallSeq[mode]) pendingWalls[mode] = data;
-      throw new Error('TapeRelay 壁纸直传不可用');
+      if (!current()) return;
+      if (!window.DeWEBTapeDirect) throw new Error('TapeRelay 壁纸直传不可用');
+      var d = await window.DeWEBTapeDirect.uploadWallpaper(
+        enc.ct, mode, {mime:blob.type, iv:enc.iv, aad:'v2'}, token, ensureMasterKey(), owner, signal);
+      if (!current()) return;
+      if (d && d.quota) setQuota(d.quota);
+      delete pendingWalls[mode];
+      setWallDirty(mode, false, owner);
     } catch(e) {
-      status(e && e.message ? e.message : String(e), true);
-    }
+      if (!current()) return;
+      if (isTape401(e)) { expireCloudSession(); return; }
+      var retry = e && (e.status === 409 ||
+        (e.payload && ['FINISH_BUSY','REGISTER_BUSY'].indexOf(e.payload.code) >= 0));
+      if (retry && attempt < 4) {
+        status(L('云端同步排队中，稍后自动重试','Cloud sync busy; retrying'), false);
+        setTimeout(function(){ if (current()) uploadWall(mode, change, attempt + 1); }, 1500 * (attempt + 1));
+      } else {
+        status(e && e.message ? e.message : String(e), true);
+      }
+    } finally { change.uploading = false; }
   }
   async function flushPendingWalls(){
     for (var mode of ['desktop','mobile']) {
-      if (!pendingWalls[mode]) continue;
-      var data = pendingWalls[mode];
-      delete pendingWalls[mode];
-      await uploadWall(mode, data, 0, wallSeq[mode]);
+      var change = pendingWalls[mode];
+      if (change && change.owner === cloudAddress && sameAccount()) await uploadWall(mode, change, 0);
     }
   }
   async function pushDirtyLocalWall(mode){
-    if (!wallDirty(mode)) return;
-    if (typeof wallGet !== 'function' || !token || !sameAccount() || !profileKey) return;
+    var owner = cloudAddress, epoch = profileEpoch, seq = wallSeq[mode];
+    var pending = pendingWalls[mode];
+    if (!wallDirty(mode) || (pending && pending.owner === owner) || typeof wallGet !== 'function' ||
+        !token || !sameAccount() || !profileKey || !profileKeyVerified) return;
     try {
       var local = await wallGet(mode);
-      if (!local || String(local).indexOf('data:image') !== 0) {
-        setWallDirty(mode, false);
+      var matches = local && await wallDirtyMatches(mode, local, owner);
+      if (epoch !== profileEpoch || owner !== cloudAddress || !sameAccount() ||
+          seq !== wallSeq[mode] || pending !== pendingWalls[mode]) return;
+      if (!matches) {
+        setWallDirty(mode, false, owner);
         return;
       }
-      // The device-wide IDB may now hold another account's image; do not
-      // upload it to this account's cloud.
-      if (!wallDirtyMatches(mode, local)) {
-        setWallDirty(mode, false);
-        return;
-      }
-      await uploadWall(mode, local, 0, ++wallSeq[mode]);
+      var change = {owner:owner, data:local, seq:seq};
+      pendingWalls[mode] = change;
+      await uploadWall(mode, change, 0);
     } catch(e) {}
   }
   async function pullWalls(){
+    var epoch = profileEpoch, owner = cloudAddress;
+    function current(){ return epoch === profileEpoch && owner === cloudAddress && sameAccount(); }
+    var failed = false;
     for (var i = 0; i < 2; i++) {
       var mode = i === 0 ? 'desktop' : 'mobile';
+      if (!current()) return false;
+      var seq = wallSeq[mode];
       // Local change not yet uploaded wins; otherwise an old cloud wallpaper
       // would overwrite the one the user just set.
       if (wallDirty(mode)) continue;
+      if (!window.DeWEBTapeDirect || !token) { failed = true; continue; }
       try {
-        if (window.DeWEBTapeDirect && token) {
-          try {
-            var fsk4 = await deriveFileSecret();
-            var master4 = ensureMasterKey();
-            var w = await window.DeWEBTapeDirect.readWallpaper(mode, token, [master4, fsk4]);
-            if (w && w.bytes && w.meta && w.meta.iv) {
-              var blob2 = await decryptWallBytes(w.bytes, w.meta.iv, w.meta.mime || 'image/jpeg', mode, w.meta.aad || '');
-              var data2 = await new Promise(function(resolve){ var fr = new FileReader(); fr.onload = function(){ resolve(fr.result); }; fr.readAsDataURL(blob2); });
-              if (data2 && typeof applyWallpaperTo === 'function') {
-                applyingCloud = true;
-                try { applyWallpaperTo(mode, data2, true); } finally { applyingCloud = false; }
-              }
-              continue;
-            }
-          } catch(e) { if (isTape401(e)) { expireCloudSession(); return; } }
+        var fsk4 = await deriveFileSecret();
+        if (!current()) return false;
+        var master4 = ensureMasterKey();
+        var w = await window.DeWEBTapeDirect.readWallpaper(mode, token, [master4, fsk4]);
+        if (!w) continue; // 404 = no wallpaper for this mode, not an error
+        if (!w.bytes || !w.meta || !w.meta.iv) { failed = true; continue; }
+        var blob2 = await decryptWallBytes(w.bytes, w.meta.iv, w.meta.mime || 'image/jpeg', mode, w.meta.aad || '');
+        var data2 = await new Promise(function(resolve){ var fr = new FileReader(); fr.onload = function(){ resolve(fr.result); }; fr.readAsDataURL(blob2); });
+        if (!current()) return false;
+        if (data2 && seq === wallSeq[mode] && typeof applyWallpaperTo === 'function') {
+          applyingCloud = true;
+          try { applyWallpaperTo(mode, data2, true); } finally { applyingCloud = false; }
         }
-        throw new Error('TapeRelay 壁纸直读失败，Worker 文件代理已禁用');
-      } catch(e) {}
+      } catch(e) {
+        if (!current()) return false;
+        if (isTape401(e)) { expireCloudSession(); return false; }
+        failed = true;
+      }
     }
+    return !failed;
   }
   function expireCloudSession(){
-    profileEpoch++;
+    invalidateProfileSession();
     token = ''; cloudAddress = ''; cloudRevision = 0; lastMembership = null;
     window.__dewebCloudAddress = '';
     profileKey = null; profileSalt = ''; profileIterations = 210000; profileUnlocked = false;
@@ -1027,6 +1312,10 @@
   function friendlySyncError(e){
     var m = e && e.message ? String(e.message) : String(e || '');
     var n = e && e.name ? String(e.name) : '';
+    if (e && e.code === 'UNSUPPORTED_PROFILE') {
+      return L('云端资料是旧版明文格式，无法安全同步；请重置云同步后重试',
+               'Cloud profile is legacy plaintext; reset cloud sync and retry');
+    }
     if (n === 'OperationError' || /operation failed|decrypt|auth/i.test(m)) {
       return L('云同步密码错误或云端数据损坏', 'Cloud password incorrect or cloud data damaged');
     }
@@ -1046,40 +1335,56 @@
     if (!token){ status(L('请先登录云同步','Sign in first'), true); return; }
     if (!liveAccount()){ status(L('请先连接钱包','Connect a wallet first'), true); return; }
     if (!sameAccount()){ status(L('钱包与云端账号不一致，请重新登录','Wallet does not match cloud account'), true); return; }
+    var owner = cloudAddress, epoch = profileEpoch;
+    function current(){ return owner === cloudAddress && epoch === profileEpoch && sameAccount(); }
     status(L('正在同步…','Syncing…'));
     try {
+      if (typeof switchProfile === 'function') switchProfile(owner);
       await restoreProfileKey();
+      if (!current()) return;
       var remote = await jget('/profile');
+      if (!current()) return;
       if (!await unlockRemoteProfile(remote)) { status(L('已取消同步','Sync cancelled')); return; }
+      if (!current()) return;
       try {
         remote = await hydrateRemote(remote);
       } catch(hy) {
+        // A stale read after an account switch must not write its error into
+        // the new account's UI or reset its unlock state.
+        if (!current()) return;
         // 禁止自动用本机数据覆盖云端；读取失败时停止并提示重试。
         profileUnlocked = false;
         status(L('云端文件读取失败，已停止同步。请重试；如持续失败可重置云同步。','Cloud file unreadable; sync stopped. Retry, or reset cloud if it persists.'), true);
         refresh();
         return;
       }
+      if (!current()) return;
       if (remote && remote.quota) setQuota(remote.quota);
       var rev = Number(remote && remote.revision || 0);
       var remoteData = remote && remote.data;
+      if (!current()) return;
       if (remoteData && (remoteData.enc === 1 || remoteData.enc === 2)) {
         if (!await ensureProfileKey(remoteData)) { status(L('已取消同步','Sync cancelled')); return; }
       } else {
         if (!await ensureProfileKey(null)) { status(L('已取消同步','Sync cancelled')); return; }
       }
+      if (!current()) return;
       var remotePlain = null;
       try {
         remotePlain = await decodeRemoteProfile(remoteData);
       } catch(e) {
+        if (!current()) return;
         profileKey = null; profileSalt = ''; profileIterations = 210000;
         try { sessionStorage.removeItem(PROFILE_SESSION_KEY); sessionStorage.removeItem(PROFILE_SESSION_SALT); } catch(_) {}
         profileUnlocked = false;
-        status(L('云同步密码错误或数据已更改，请重试','Cloud password incorrect or data changed; retry'), true);
+        status(e && e.code === 'UNSUPPORTED_PROFILE'
+          ? L('云端数据不是受支持的加密格式，已停止同步；请重置云同步后重试','Cloud profile is not in a supported encrypted format; sync stopped. Reset cloud and retry.')
+          : L('云同步密码错误或数据已更改，请重试','Cloud password incorrect or data changed; retry'), true);
         refresh();
         return;
       }
       // 合并前先保存本地快照；绝不能先用远端 applyData，否则本地新增的 3 个会被覆盖。
+      if (!current()) return;
       var localSnapshot = localData();
       if (remotePlain && remotePlain.fileMasterKey) {
         try {
@@ -1095,19 +1400,25 @@
       var pushPromise = pushProfile(merged, rev);
       activePush = pushPromise;
       try { await pushPromise; } finally { if (activePush === pushPromise) activePush = null; }
+      if (!current()) return;
+      await flushPendingWalls();
       await pushDirtyLocalWall('desktop');
       await pushDirtyLocalWall('mobile');
-      await flushPendingWalls();
-      await pullWalls();
+      if (!current()) return;
+      var wallsOk = await pullWalls();
+      if (epoch !== profileEpoch || owner !== cloudAddress) return;
       if (!token) {
         status(L('云同步登录已过期，请重新登录','Cloud session expired; sign in again'), true);
         return;
       }
       profileUnlocked = true;
-      status(L('云端同步完成','Cloud sync complete'));
+      status(wallsOk
+        ? L('云端同步完成','Cloud sync complete')
+        : L('云端同步完成，但壁纸读取失败，可稍后重试','Cloud sync complete; wallpaper read failed, retry later'));
       window.dispatchEvent(new CustomEvent('deweb-cloud-profile', {detail:merged}));
       refresh();
     } catch(e) {
+      if (!current()) return;
       profileUnlocked = false;
       status(L('同步失败：','Sync failed: ') + friendlySyncError(e), true);
       refresh();
@@ -1118,10 +1429,41 @@
     window.__dewebCloudHooked = true;
     var sp = window.saveProfile;
     if (typeof sp === 'function') window.saveProfile = function(){ var r = sp.apply(this, arguments); schedulePush(); return r; };
-    var sf = window.saveFolders;
-    if (typeof sf === 'function') window.saveFolders = function(){ var r = sf.apply(this, arguments); schedulePush(); return r; };
+    var removeWall = window.wallDel;
+    if (typeof removeWall === 'function') window.wallDel = function(mode){
+      if (!applyingCloud) {
+        wallSeq[mode]++;
+        delete pendingWalls[mode];
+        setWallDirty(mode, false, wallDirtyOwner());
+      }
+      return removeWall.apply(this, arguments);
+    };
     var wp = window.wallPut;
-    if (typeof wp === 'function') window.wallPut = function(mode, data){ var p = wp.apply(this, arguments); if (!applyingCloud) { try { var seq=++wallSeq[mode]; p.then(function(){ uploadWall(mode, data, 0, seq); if (token && sameAccount() && !profileKey && !busy) syncNow(); }); } catch(e) {} } return p; };
+    if (typeof wp === 'function') window.wallPut = function(mode, data, suppliedOwner){
+      if (applyingCloud) return wp.call(this, mode, data, cloudAddress);
+      var owner = suppliedOwner === 'guest' ? 'guest' : wallDirtyOwner();
+      var change = {owner:owner, data:data, seq:++wallSeq[mode]};
+      var result = wp.call(this, mode, data, owner);
+      Promise.resolve(result).then(async function(){
+        if (change.seq !== wallSeq[mode]) return;
+        delete pendingWalls[mode];
+        if (!data || String(data).indexOf('data:image') !== 0) {
+          setWallDirty(mode, false, change.owner);
+          return;
+        }
+        if (change.owner === 'guest') return;
+        var fingerprint = await wallFingerprint(data);
+        if (change.seq !== wallSeq[mode]) return;
+        setWallDirty(mode, true, change.owner, fingerprint);
+        if (wallDirtyOwner() !== change.owner) return;
+        pendingWalls[mode] = change;
+        uploadWall(mode, change, 0);
+        if (token && sameAccount() && !profileKey && !busy) syncNow();
+      }).catch(function(){
+        status(L('无法记录壁纸同步状态','Could not record wallpaper sync status'), true);
+      });
+      return result;
+    };
   }
   function buildPro(){
     if (document.getElementById('proMask')) return;
@@ -1149,8 +1491,32 @@
     mask.addEventListener('click', function(e){ if(e.target===mask) mask.classList.remove('on'); });
     connect.onclick=function(){
       if(account()){ refresh(); return; }
-      if(typeof connectWallet==='function'){ connectWallet(); setTimeout(refresh, 1200); }
-      else if(nativeAvailable()){ nativeCall('connect','').then(function(){ refresh(); }).catch(function(e){ status(e.message,true); }); }
+      // In a shell the native wallet bridge is the authoritative path. The
+      // page-level connectWallet() is present even when no injected provider
+      // exists (PC main container), so checking it first would only show
+      // "NO WALLET" and never open the native wallet window.
+      if(nativeAvailable()){
+        var proEpoch = profileEpoch;
+        nativeCall('connect','').then(function(r){
+          // A late native result must not overwrite a newer cloud/wallet
+          // session that was established while the wallet window was open.
+          if (proEpoch !== profileEpoch) return;
+          var a = r && r.address ? String(r.address).toLowerCase() : '';
+          if (!a) { refresh(); return; }
+          var cloud = String(cloudAddress || '').toLowerCase();
+          if (cloud && cloud !== a) {
+            // The cloud session still belongs to the old wallet. End it first,
+            // otherwise every sync/reset is rejected as an account mismatch.
+            try { signOutCloud(); } catch(e) {}
+          }
+          try { window.__dewebLiveWalletAddress = a; window.__dewebWalletDisconnected = false; } catch(e) {}
+          try { window.walletAccount = a; } catch(e) {}
+          // Keep the page's account bookkeeping in sync (lastWalletAccount,
+          // cloudAddress checks); direct global writes alone bypass this hook.
+          try { if (typeof walletIdentityChanged === 'function') walletIdentityChanged(a); } catch(e) {}
+          refresh();
+        }).catch(function(e){ status(e.message,true); }); }
+      else if(typeof connectWallet==='function'){ connectWallet(); setTimeout(refresh, 1200); }
     };
     again.onclick=function(){ refresh(); };
   }
@@ -1160,7 +1526,7 @@
     var addr=document.getElementById('proAddr'), exp=document.getElementById('proExpiry'), q=document.getElementById('proQuota');
     if(!addr) return;
     addr.textContent = a ? (a.slice(0,10)+'…'+a.slice(-6)) : L('未连接','Not connected');
-    if(exp) exp.textContent = a ? (lastMembership === null ? L('查询中…','Checking…') : (!lastMembership || !lastMembership.active ? L('未开通','Not active') : (lastMembership.source === 'circuit' ? L('电路会员','Circuit Pro') : (lastMembership.alpha ? L('Alpha 测试期免费 Pro · 至 2026-12-31','Alpha free Pro · until 2026-12-31') : L('Pro 已激活','Pro active'))))) : '—';
+    if(exp) exp.textContent = a ? (lastMembershipUnknown ? L('RPC 不可用，无法确认','RPC unavailable; cannot confirm') : (lastMembership === null ? L('查询中…','Checking…') : (!lastMembership || !lastMembership.active ? L('未开通','Not active') : (lastMembership.source === 'circuit' ? L('电路会员','Circuit Pro') : (lastMembership.alpha ? L('Alpha 测试期免费 Pro · 至 2026-12-31','Alpha free Pro · until 2026-12-31') : L('Pro 已激活','Pro active')))))) : '—';
     if(q) q.textContent = lastQuota ? (fmtSize(lastQuota.used||0)+' / '+fmtSize(lastQuota.limit||0)) : '—';
   }
   function openPro(){
@@ -1228,6 +1594,7 @@
     restoreProfileKey();
     restoreSession();
     window.addEventListener('deweb-cloud-disconnected', function(){
+      if (!signingOut) invalidateProfileSession();
       token = ''; cloudAddress = ''; cloudRevision = 0; lastMembership = null;
       window.__dewebCloudAddress = '';
       profileKey = null; profileSalt = ''; profileIterations = 210000; profileUnlocked = false;

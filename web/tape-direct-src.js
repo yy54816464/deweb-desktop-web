@@ -41,9 +41,9 @@ function objectsOf(plan){
   ])];
 }
 
-async function post(token, path, body){
+async function post(token, path, body, signal){
   const r = await fetch(API + path, {
-    method:'POST', credentials:'include',
+    method:'POST', credentials:'include', signal,
     headers:Object.assign({ 'Content-Type':'application/json' }, authHeaders(token)),
     body: JSON.stringify(body),
   });
@@ -76,23 +76,30 @@ async function uploadProfile(encrypted, revision, token, secretKey, owner){
   return out;
 }
 
-async function uploadWallpaper(ct, mode, meta, token, masterSecret){
+async function uploadWallpaper(ct, mode, meta, token, masterSecret, owner, signal){
+  if (!owner) throw new Error('Wallpaper owner is required');
+  signal?.throwIfAborted();
   const c = await cfg(token);
   const bytes = new Uint8Array(ct);
   const kp = keyPairOf(masterSecret);
   const plan = await planEncryptedFile(bytes, { name:'deweb-wallpaper-' + mode + '.bin', contentType:'application/octet-stream', from:c.account, selfKey:kp.publicKey });
-  const objects = objectsOf(plan);
-  await post(token, '/api/tape/register', { kind:'wallpaper', mode, size:bytes.length, objects, mime:meta.mime, iv:meta.iv, aad:meta.aad || '' });
-  const auth = remoteAuth({ account:c.account, endpoint:API + '/api/tape/sign', headers:authHeaders(token), fetch:includeFetch });
-  const up = await uploadToServers(client, c.servers, auth, null, { plan, claim:false });
-  const now = up.ok && up.ok.length ? up : await up.settled;
-  if (!now.ok || !now.ok.length) {
-    const why = (now.failed || []).map(x => x.server + ':' + x.code).join(', ');
-    throw new Error('TapeRelay 壁纸直传失败' + (why ? '：' + why : ''));
+  try {
+    const objects = objectsOf(plan);
+    await post(token, '/api/tape/register', { kind:'wallpaper', owner, mode, size:bytes.length, objects, mime:meta.mime, iv:meta.iv, aad:meta.aad || '' }, signal);
+    const auth = remoteAuth({
+      account:c.account, endpoint:API + '/api/tape/sign', headers:authHeaders(token),
+      fetch:(url, opts) => includeFetch(url, {...opts, signal})
+    });
+    const up = await uploadToServers(client, c.servers, auth, null, { plan, claim:false });
+    const now = up.ok && up.ok.length ? up : await up.settled;
+    if (!now.ok || !now.ok.length) {
+      const why = (now.failed || []).map(x => x.server + ':' + x.code).join(', ');
+      throw new Error('TapeRelay 壁纸直传失败' + (why ? '：' + why : ''));
+    }
+    return await post(token, '/api/tape/finish', { manifest:plan.envelope.sha256 }, signal);
+  } finally {
+    plan.dispose();
   }
-  const out = await post(token, '/api/tape/finish', { manifest:plan.envelope.sha256 });
-  plan.dispose();
-  return out;
 }
 async function readWallpaper(mode, token, secretKeys){
   const r = await fetch(API + '/api/tape/wallpaper?mode=' + encodeURIComponent(mode), { credentials:'include', headers:authHeaders(token), cache:'no-store' });

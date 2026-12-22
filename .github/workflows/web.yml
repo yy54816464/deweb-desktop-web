@@ -31,3 +31,7 @@ jobs:
           test -s out.html
           ls -lh out.html
           sha256sum out.html
+      - name: Run regression tests
+        run: |
+          node web/test/data.test.mjs
+          node --test web/test/audit-regressions.test.mjs
